@@ -324,6 +324,14 @@ if os.getenv("AGENTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", 
         logger.exception("Agents feature flag is on but import failed; routes not mounted")
 
 
+# LuxForge fork, household hook 1 (LUXFORGE.md): mounted only with
+# HOUSEHOLD_ENABLED; off, nothing under app/household is imported.
+if settings.household_enabled:
+    from app.household import mount as mount_household
+
+    mount_household(app)
+
+
 @app.get("/api/health")
 async def health_check():
     return {"status": "healthy"}

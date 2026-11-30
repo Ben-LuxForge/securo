@@ -43,3 +43,43 @@ to PATCH). It is separate from Securo's own release number, which stays in the u
 - Dev and test deployments go to LuxRail (Pillars `standards/luxrail.md`), as the `securo`
   project, LAN only, with synthetic data.
 - Credentials and infrastructure values stay out of the repository.
+
+## The household module
+
+LuxForge's household planning lives in its own package and is off unless switched on
+(decision record: [`docs/luxforge/adr/0001-household-module.md`](docs/luxforge/adr/0001-household-module.md)).
+
+| Where | What |
+| --- | --- |
+| `backend/app/household/` | Models, services, API (`/api/household`), migrate wrapper, row-security grants |
+| `backend/household_migrations/`, `backend/household_alembic.ini` | The household migration chain (`hh_alembic_version`, `hh_0001` onwards) |
+| `backend/household_tests/` | Household tests, outside Securo's `tests/` |
+| `backend/scripts/check_household_migration_chain.py` | The chain checker |
+| `docs/luxforge/adr/` | LuxForge decision records (L0001 onwards) |
+
+Switches: `HOUSEHOLD_ENABLED` (instance, default `false`), then the workspace's own household
+setting (owner or manager, default off).
+
+Upstream files touched, each marked `LuxForge fork, household hook N`. Check these first when
+merging an upstream release:
+
+| Hook | File | Edit |
+| --- | --- | --- |
+| 1 | `backend/app/main.py` | Mount the household router and middleware when enabled |
+| 2 | `backend/app/services/module_service.py` | `ModuleId.HOUSEHOLD`, its catalog entry and `HouseholdModuleProvider` |
+| 3 | `backend/app/core/config.py` | `household_enabled` setting |
+| 7 | `docker-compose.yml` | Migrate job and start-up check run `python -m app.household.migrate` |
+
+Commands, from `backend/`:
+
+```sh
+python -m app.household.migrate upgrade       # Securo's chain, then the household chain (if enabled)
+python -m app.household.migrate check-heads   # start-up check for both chains
+python -m app.household.cli apply-row-security <role>   # after app.cli apply-row-security, when ROW_SECURITY_ENABLED
+python scripts/check_household_migration_chain.py
+HOUSEHOLD_TEST_URL=postgresql+asyncpg://... uv run pytest household_tests -p no:cacheprovider
+```
+
+On LuxRail, the pre-deploy command becomes `python -m app.household.migrate upgrade` and the
+start command's schema check becomes `python -m app.household.migrate check-heads`. This needs
+an image built from this fork: the published upstream images have no household code.

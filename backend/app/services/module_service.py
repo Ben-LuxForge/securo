@@ -59,6 +59,8 @@ class ModuleId(str, Enum):
     SPLIT_GROUPS = "split_groups"
     RULES = "rules"
     INVOICES = "invoices"
+    # LuxForge fork, household hook 2 (LUXFORGE.md).
+    HOUSEHOLD = "household"
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,11 @@ CATALOG: Mapping[ModuleId, ModuleSpec] = {
         ModuleSpec(ModuleId.SPLIT_GROUPS, default_enabled=True),
         ModuleSpec(ModuleId.RULES, default_enabled=True),
         ModuleSpec(ModuleId.INVOICES, default_enabled=False),
+        # LuxForge fork, household hook 2: listed so the catalog covers the
+        # id, then removed by HouseholdModuleProvider below unless the
+        # instance has HOUSEHOLD_ENABLED and the workspace has opted in.
+        # Net effect: off by default everywhere.
+        ModuleSpec(ModuleId.HOUSEHOLD, default_enabled=True),
     )
 }
 
@@ -178,9 +185,34 @@ class SupplementalProvider:
         return None
 
 
+class HouseholdModuleProvider:
+    """LuxForge fork, household hook 2: the household module's opt-in.
+
+    Removes `household` unless HOUSEHOLD_ENABLED is on and the workspace
+    turned the module on. Which workspaces did is read once per request by
+    the household middleware into a request-scoped context variable, never
+    a global cache. Outside a request (and with the module off) nobody has.
+    """
+
+    def apply(
+        self, current: frozenset[ModuleId], workspace: Workspace
+    ) -> Optional[frozenset[ModuleId]]:
+        if ModuleId.HOUSEHOLD not in current:
+            return None
+        from app.core.config import get_settings
+
+        if get_settings().household_enabled:
+            from app.household.request_state import household_on_for
+
+            if household_on_for(workspace.id):
+                return None
+        return current - {ModuleId.HOUSEHOLD}
+
+
 DEFAULT_PROVIDERS: Sequence[ModuleProvider] = (
     WorkspaceOverrideProvider(),
     SupplementalProvider(),
+    HouseholdModuleProvider(),
 )
 
 

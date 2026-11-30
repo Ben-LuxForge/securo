@@ -176,6 +176,10 @@ class Settings(BaseSettings):
     # then name a restricted role set up with `app.cli apply-row-security`.
     row_security_enabled: bool = False
 
+    # LuxForge fork, household hook 3 (LUXFORGE.md): the household module, off
+    # by default. Off, none of app/household is imported or mounted.
+    household_enabled: bool = False
+
     # Registration
     registration_enabled: bool = True
 

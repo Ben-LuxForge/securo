@@ -139,6 +139,8 @@ x-backend-env: &backend-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   EMAIL_FROM: ${EMAIL_FROM:-}
   PASSWORD_RESET_TOKEN_MINUTES: ${PASSWORD_RESET_TOKEN_MINUTES:-60}
+  # LuxForge fork, household hook 7 (LUXFORGE.md).
+  HOUSEHOLD_ENABLED: ${HOUSEHOLD_ENABLED:-false}
 
 x-backend-base: &backend-base
   build: ./backend
@@ -150,7 +152,9 @@ x-backend-base: &backend-base
     - "host.docker.internal:host-gateway"
   # podman-compose up to 1.6.0 ignores `migrate`'s exit code, so each service
   # also refuses to start until the schema is at head.
-  entrypoint: ["sh", "-c", 'alembic current --check-heads && exec "$$@"', "sh"]
+  # LuxForge fork, household hook 7: checks Securo's chain and, with the
+  # household module on, the household chain too.
+  entrypoint: ["sh", "-c", 'python -m app.household.migrate check-heads && exec "$$@"', "sh"]
   depends_on:
     db: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -211,8 +215,9 @@ services:
     restart: "no"
     # Replaces the anchor's schema check and migrate gate, which would make
     # migrate wait on itself. YAML merge is shallow, so db/redis are restated.
-    entrypoint: ["alembic"]
-    command: upgrade head
+    # LuxForge fork, household hook 7: Securo's chain, then the household one.
+    entrypoint: ["python", "-m", "app.household.migrate"]
+    command: upgrade
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }

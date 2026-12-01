@@ -22,6 +22,7 @@ class SettingsRead(BaseModel):
     approver_policy: ApproverPolicy = "managers"
     match_tolerance_days: int = 3
     match_tolerance_pence: int = 0
+    personal_in_basis: bool = False
     row_version: int = 0
     updated_at: Optional[datetime] = None
 
@@ -38,6 +39,7 @@ class SettingsUpdate(BaseModel):
     approver_policy: Optional[ApproverPolicy] = None
     match_tolerance_days: Optional[int] = Field(default=None, ge=0, le=31)
     match_tolerance_pence: Optional[int] = Field(default=None, ge=0)
+    personal_in_basis: Optional[bool] = None
 
     @field_validator("currency")
     @classmethod
@@ -202,6 +204,19 @@ class CommitmentOverrideCreate(BaseModel):
     kind: Literal["skip", "amount", "clear"]
     amount_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
     reason: Optional[str] = Field(default=None, max_length=2000)
+
+
+class MethodPolicySet(BaseModel):
+    """A month's own method (G3), or `clear` to go back to the household default.
+    `params` holds `shares` (basis points, A and D) and `fixed` (pence, E) by participant id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["set", "clear"] = "set"
+    method: Optional[Method] = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    personal_in_basis: Optional[bool] = None
+    note: Optional[str] = Field(default=None, max_length=2000)
 
 
 class ReleaseRequest(BaseModel):

@@ -40,12 +40,29 @@ Read this before starting work; update it as part of each approved commit.
 - Not covered: deploying to the LuxRail `securo` project, frontend changes, later waves'
   tables, Foundry, real data, AI in any calculation.
 
+### Waves 3 onwards: the rest of the household plan
+
+- 2026-11-30 19:25 UTC, Ben in the Luxhome project thread: "just continue dev and building - the
+  soak can wait until all elements deployed". This approves working through the remaining waves of
+  the revised Household proposal in order, without a new plan approval for each:
+  - 3 periods and commitments;
+  - 4 income, payroll, pots and savings;
+  - 5 the engine;
+  - 6 the planner;
+  - 7 debt and interest;
+  - 8 dashboard and UX;
+  - 9 security, regression and readiness.
+  Each wave is still reported, and committed only on Ben's approval. The 24-hour soak runs once
+  the household module is deployed to LuxRail dev (LAN only, synthetic data). The soak timer
+  scheduled for 2026-12-01 was cancelled.
+
 ## Phases
 
 | Phase | Branch | Version | Status | Pull request |
 | --- | --- | --- | --- | --- |
 | Wave 1 | `Dev` (no application code) | 0.0.1 | Done; go for LuxRail with conditions; 24-hour soak re-check owed | none (committed straight to `Dev` on approval) |
-| 01 (Wave 2) | `phase-01-household-module-foundations` | 0.0.2 | Committed; pull request into `Dev` open, merge awaiting approval | opened on approval |
+| 01 (Wave 2) | `phase-01-household-module-foundations` | 0.0.2 | Done; merged into `Dev` | [#1](https://github.com/Ben-LuxForge/securo/pull/1), merge `a78f8cf` |
+| 02 (Wave 3) | `phase-02-household-periods-commitments` | 0.0.3 | Committed; pull request into `Dev` open, merge awaiting approval | opened on approval |
 
 ## Log
 
@@ -73,3 +90,52 @@ Read this before starting work; update it as part of each approved commit.
   Wave 2, push the branch and open a pull request into `Dev`?"; also given on a decision card at
   18:53 UTC). Approves committing Wave 2, pushing `phase-01-household-module-foundations` and
   opening a pull request into `Dev`. Merging still needs his word.
+- 2026-11-30 19:17 UTC: Ben merged pull request #1
+  (https://github.com/Ben-LuxForge/securo/pull/1) into `Dev`. Merge commit
+  `a78f8cffd7375dca10084067b9c97ba65e0f982e`. Wave 2 (phase 01, version 0.0.2) is done.
+- Work items in Jira LuxForge Delivery (component `securo`):
+  - epic: LFD-572;
+  - Wave 1: LFD-573;
+  - 24-hour soak re-check: LFD-574;
+  - Dreadnaught readiness: LFD-575;
+  - nightly database dump: LFD-576;
+  - Wave 2: LFD-577.
+- 2026-11-30 19:30 to 20:20 UTC: Wave 3 built on `phase-02-household-periods-commitments`. Checks
+  on Kemel, PostgreSQL 16 (pgvector), run as a non-root user:
+  - household suite: 75 passed;
+  - ruff and ty: clean;
+  - upstream backend, module off: 10169 passed, 2 failed (the known bank-sync baseline),
+    3 skipped;
+  - upstream backend, module on: 10181 passed, the same 2 failed, 3 skipped (12 write-gate
+    cases for the household routes);
+  - frontend: 2471 passed (2457 upstream, 14 household);
+  - eslint clean; the build succeeds.
+  Throwaway database and network removed.
+- 2026-11-30 20:29 UTC, Ben, decision card in the Luxhome project thread: approved the Securo
+  nightly backup plan as proposed. Astraea pulls and Joyeuse is the manual fallback. The dump
+  runs at 02:15 on Dreadnaught to `/srv/spare/securo`, the pull at 03:30 into restic tagged
+  `securo`, and the restore test on Sundays at 04:30 on Kemel. Nothing is built on the hosts until
+  Securo has moved to Dreadnaught; each rollout step goes to Ben. Work items LFD-575 and LFD-576.
+- 2026-12-01 11:31 UTC, Ben in the Luxhome project thread: "go securo backup". This approves
+  rolling out the nightly backup plan's steps 2, 3 and 5. Step 4, IrHalak's prune rule, still
+  needs its own approval; the rule is drafted. Done 11:35 to 11:42 UTC:
+  - Dreadnaught: users `securo-backup` and `securo-pull`, `/srv/spare/securo`, the dump script
+    and its 02:15 UTC timer, and the token stored root-only.
+  - Astraea: the pull key, pinned host key and restic settings, all root-only, and the 03:30 UTC
+    timer.
+  - Kemel: the restore test and its Sunday 04:30 UTC timer.
+  - First run: dump `securo-20261201T113917Z` (290,321 bytes, 75 tables), restic snapshot
+    `12ff85f9` tagged `securo`, host `dreadnaught`; the restore test passed with row counts
+    matching on all 75 tables. Timers enabled after the pass.
+  - The dump uses LuxRail's local API, because `luxrail connect` refuses environment tokens.
+- 2026-12-01 12:26 UTC, Ben in the Luxhome project thread: "go securo prune" (step 4). Done 12:30 UTC
+  on the backup store (CT 102 on IrHalak):
+  - `/usr/local/sbin/securo-restic-prune` with `securo-restic-prune.service` (runs as user
+    `restic`) and `.timer` (Sundays 04:20 UTC, after LuxHome's 04:00 prune).
+  - It forgets only snapshots tagged `securo`, keeping 14 daily, 8 weekly and 12 monthly per host.
+  - LuxHome's own prune job is unchanged.
+  - Dry run: keep 1 snapshot (`12ff85f9`), forget none.
+- 2026-12-01 12:51 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  Wave 3, pushing `phase-02-household-periods-commitments` and opening a pull request into `Dev`.
+  Merging still needs his word. The backup scripts and units (`L:\LuxForge\securo-wave1\backup\`)
+  are not part of this commit; they go into the repository with the next wave.

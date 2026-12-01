@@ -16,6 +16,8 @@ import { AgentsRoute } from '@/components/agents-route'
 import { PluginsRoute } from '@/components/plugins-route'
 import { ModuleRoute } from '@/components/module-route'
 import { AppLayout } from '@/components/app-layout'
+// LuxForge fork, household hook 10 (LUXFORGE.md).
+import { HouseholdRoute, RecurringOrCommitments } from '@/household/components/household-route'
 
 const SetupPage = lazy(() => import('@/pages/setup'))
 const LoginPage = lazy(() => import('@/pages/login'))
@@ -34,6 +36,7 @@ const CategoriesPage = lazy(() => import('@/pages/categories'))
 const CollectionsPage = lazy(() => import('@/pages/collections'))
 const BudgetsPage = lazy(() => import('@/pages/budgets'))
 const RecurringPage = lazy(() => import('@/pages/recurring'))
+const HouseholdCommitmentsPage = lazy(() => import('@/household/pages/commitments'))
 const GoalsPage = lazy(() => import('@/pages/goals'))
 const AssetsPage = lazy(() => import('@/pages/assets'))
 const ReportsPage = lazy(() => import('@/pages/reports'))
@@ -135,7 +138,9 @@ function App() {
                   <Route path="/collections" element={<CollectionsPage />} />
                   <Route path="/budgets" element={<ModuleRoute module="budgets"><BudgetsPage /></ModuleRoute>} />
                   <Route path="/goals" element={<ModuleRoute module="goals"><GoalsPage /></ModuleRoute>} />
-                  <Route path="/recurring" element={<ModuleRoute module="recurring"><RecurringPage /></ModuleRoute>} />
+                  {/* LuxForge fork, household hook 10: /recurring is the Commitments page when the household module is on. */}
+                  <Route path="/recurring" element={<ModuleRoute module="recurring"><RecurringOrCommitments><RecurringPage /></RecurringOrCommitments></ModuleRoute>} />
+                  <Route path="/household/commitments" element={<HouseholdRoute><HouseholdCommitmentsPage /></HouseholdRoute>} />
                   <Route path="/assets" element={<ModuleRoute module="assets"><AssetsPage /></ModuleRoute>} />
                   {/* Kept so links minted before the importers were merged keep working. */}
                   <Route path="/assets/import" element={<Navigate to="/import?tab=investments" replace />} />

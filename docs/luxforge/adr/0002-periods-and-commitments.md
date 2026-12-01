@@ -1,0 +1,105 @@
+# L0002. Periods and commitments over Securo's recurring transactions
+
+- Status: Accepted (LuxForge fork)
+- Date: 2026-11-30
+- Builds on: [L0001](0001-household-module.md)
+
+## Context
+
+The household plan needs commitments with effective-dated terms: what is owed,
+from which month, and who is responsible. Securo already tracks recurring bills.
+The household should not manage two recurring systems (proposal 2.4), and
+approved figures must keep their history (proposal 8).
+
+## Decision
+
+- **Tables (hh_0002).**
+  - `hh_period`: one per workspace per calendar month; status draft, approved,
+    revised or closed.
+  - `hh_commitment`: identity and labels, plus the Securo recurring row it wraps,
+    if any. That link is unique per workspace while the commitment is in the plan.
+  - `hh_commitment_version`: the terms. Append-only.
+  - `hh_commitment_override`: a change to one month only. Append-only.
+  Every table follows L0001: unique (workspace_id, id), composite foreign keys,
+  `hh_check_workspace()` (now also for recurring rows), row security, and no
+  change of workspace. Deleting the recurring row in Securo sets the link to
+  null and writes an `hh_event`.
+- **Versions have no end date.** A version runs from its `effective_from` month
+  until the next one starts. A correction to the same month is a higher
+  `revision`, and the highest revision wins. A change in the month a commitment
+  starts corrects its start. Pause, resume and cancel are version kinds.
+  `app/household/schedule.py` derives every range, state and due date. It is pure:
+  no database, clock or network.
+- **Adopting** a Securo recurring bill:
+  - is refused for income, for a currency other than the household's, for
+    paused rows, and for a fraction of a penny;
+  - creates the commitment and its start version from the row's current terms;
+  - turns the row's `auto_generate` off, so Securo stops making placeholder
+    transactions (the unattended job skips it);
+  - stores a `mirror` of the row: what the household last saw on it or wrote to it.
+- **Write-through.** The terms in force for the current month are written to the
+  recurring row: amount, frequency, day of month, `is_active` for a pause, and
+  `end_date` for a cancel. This uses Securo's own rules for those fields:
+  - `category_line_service.rescale_template_lines`;
+  - `fx_rate_service.stamp_primary_amount`;
+  - `recurring_transaction_service._first_occurrence_on_or_after`.
+  It does not call `update_recurring_transaction`, because that function commits
+  part-way and would split the household's single transaction. This is an
+  integration point: check it at every upstream merge. A change dated for a
+  later month is written when that month arrives, on the next read.
+- **Edits made on Securo's page.** When commitments are read, a row that no longer
+  matches its `mirror` was edited on Securo's recurring page. The edit is captured
+  as a version with source `securo_edit`, and the mirror is updated. An edit the
+  plan cannot follow is written to `hh_event` as `securo_edit_unplaceable`; the
+  read never fails.
+- **Release** takes a commitment out of the plan:
+  - a cancel version (source `release`) from next month;
+  - `auto_generate` put back as it was before adoption;
+  - `archived_at` set.
+  Nothing is deleted, and the row can be adopted again.
+- **Frontend.** The Commitments page and its components live in
+  `frontend/src/household/`. Two upstream hooks:
+  - hook 9: a sidebar slot in `components/app-layout.tsx`;
+  - hook 10: in `App.tsx`, the household route, and `/recurring` redirecting to
+    Commitments when the module is on.
+  Securo's frontend tests pin `MODULE_IDS` and require one nav link per module.
+  So the planned hook 8 (`lib/modules.ts`) and the module-typed nav entry would
+  have meant editing upstream tests. Instead the household module id and nav
+  link stay in the household package. For the same reason, the planned hook 16
+  (`lib/i18n.ts`) is not needed: the household namespace registers itself with
+  `i18n.addResourceBundle`, in English, with English fallback (G7).
+
+## Consequences
+
+- With the module on, the "Generate Pending" button on Securo's recurring page
+  could still create a placeholder for an adopted bill, because it includes
+  manual schedules. With the module on, `/recurring` redirects to Commitments,
+  so the button is not reachable in normal use.
+- Reading the commitments can write: it captures Securo-side edits and catches
+  up write-through. Both are recorded in `hh_event`.
+- Upstream renames of the recurring fields or of the three helpers above break
+  the household tests on the upstream-tracking branch first.
+
+## Enforced by
+
+`backend/household_tests/test_schedule.py`:
+- the ten scripted version sequences;
+- impossible timelines;
+- overrides;
+- anchors;
+- no database, clock or network in the schedule module.
+
+`backend/household_tests/test_commitments_postgres.py`:
+- double adoption refused;
+- no placeholders over three months generated by Securo's own `generate_pending`;
+- write-through for change, pause, resume and cancel;
+- an edit through Securo's `update_recurring_transaction` captured once;
+- release and re-adoption;
+- overrides and periods;
+- participants in terms;
+- no UPDATE on version rows;
+- cross-workspace recurring links refused;
+- recurring deletes recorded.
+
+`frontend/src/household/*.test.ts(x)`: the page, money parsing, every household
+module importing cleanly, and household strings defined and used.

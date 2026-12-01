@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -121,3 +121,87 @@ class OwnershipSet(BaseModel):
 class OwnershipRead(BaseModel):
     account_id: uuid.UUID
     shares: list[OwnershipShare]
+
+
+# --- Wave 3: periods and commitments --------------------------------------------
+
+Frequency = Literal["weekly", "biweekly", "monthly", "quarterly", "semiannual", "yearly"]
+CommitmentKind = Literal["bill", "allocation", "debt_payment"]
+Responsibility = Literal["household", "personal"]
+Funding = Literal["pool", "direct"]
+_MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+
+class CommitmentCreate(BaseModel):
+    """A household-only commitment (Securo has no recurring row for it)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    kind: CommitmentKind = "bill"
+    start_month: str = Field(pattern=_MONTH)
+    amount_pence: int = Field(gt=0, le=10**13)
+    frequency: Frequency = "monthly"
+    due_day: Optional[int] = Field(default=None, ge=1, le=31)
+    anchor_date: Optional[date] = None
+    responsibility: Responsibility = "household"
+    responsible_participant_id: Optional[uuid.UUID] = None
+    funding: Funding = "pool"
+    payer_participant_id: Optional[uuid.UUID] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class CommitmentAdopt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recurring_transaction_id: uuid.UUID
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    kind: CommitmentKind = "bill"
+    start_month: Optional[str] = Field(default=None, pattern=_MONTH)
+    responsibility: Responsibility = "household"
+    responsible_participant_id: Optional[uuid.UUID] = None
+    funding: Funding = "pool"
+    payer_participant_id: Optional[uuid.UUID] = None
+
+
+class CommitmentVersionCreate(BaseModel):
+    """Edit (change), pause, resume or cancel from a month. Omitted terms carry over."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["change", "pause", "resume", "cancel"]
+    effective_month: str = Field(pattern=_MONTH)
+    amount_pence: Optional[int] = Field(default=None, gt=0, le=10**13)
+    frequency: Optional[Frequency] = None
+    due_day: Optional[int] = Field(default=None, ge=1, le=31)
+    anchor_date: Optional[date] = None
+    responsibility: Optional[Responsibility] = None
+    responsible_participant_id: Optional[uuid.UUID] = None
+    funding: Optional[Funding] = None
+    payer_participant_id: Optional[uuid.UUID] = None
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class CommitmentLabels(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_version: int = Field(ge=1)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    sort_order: Optional[int] = None
+
+
+class CommitmentOverrideCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str = Field(pattern=_MONTH)
+    kind: Literal["skip", "amount", "clear"]
+    amount_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    reason: Optional[str] = Field(default=None, max_length=2000)
+
+
+class ReleaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_version: int = Field(ge=1)

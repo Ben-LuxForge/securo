@@ -108,3 +108,19 @@ async def _make_side(session: AsyncSession, tag: str) -> Side:
     return Side(ws.id, owner.id, editor.id, viewer.id, acc.id, acc2.id, member.id)
 
 
+
+
+def as_(user_id, workspace_id, key: str | None = None) -> dict:
+    """Request headers for a test user in a workspace (the test app reads x-test-user)."""
+    headers = {"x-test-user": str(user_id), "X-Workspace-Id": str(workspace_id)}
+    if key:
+        headers["Idempotency-Key"] = key
+    return headers
+
+
+async def enable(api, side):
+    got = (await api.get("/api/household/settings", headers=as_(side.owner_id, side.workspace_id))).json()
+    r = await api.put("/api/household/settings", headers=as_(side.owner_id, side.workspace_id),
+                      json={"row_version": got["row_version"], "enabled": True})
+    assert r.status_code == 200, r.text
+    return r.json()

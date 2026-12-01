@@ -21,6 +21,8 @@ os.environ["CREDENTIALS_DIRECTORY"] = ""
 
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI, Request
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from household_tests.household_helpers import World, _make_side, create_database, drop_database, migrate, requires_postgres
@@ -65,3 +67,39 @@ async def world(hh_sessions) -> World:
         two = await _make_side(session, "two")
         await session.commit()
     return World(one, two)
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def api(hh_sessions):
+    """The household router on a bare app, with Securo's session and user
+    dependencies pointed at the test database and the x-test-user header."""
+    from app.core.auth import current_active_user
+    from app.core.database import get_async_session
+    from app.household.api import router
+    from app.models.user import User
+
+    app = FastAPI()
+    app.include_router(router)
+
+    async def session_override():
+        async with hh_sessions() as session:
+            yield session
+
+    async def user_override(request: Request):
+        async with hh_sessions() as session:
+            return await session.get(User, uuid.UUID(request.headers["x-test-user"]))
+
+    app.dependency_overrides[get_async_session] = session_override
+    app.dependency_overrides[current_active_user] = user_override
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def on(api, world):
+    """The synthetic world with the module turned on in both workspaces."""
+    from household_tests.household_helpers import enable
+
+    for side in (world.one, world.two):
+        await enable(api, side)
+    return world

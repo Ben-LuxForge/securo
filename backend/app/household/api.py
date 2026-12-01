@@ -19,9 +19,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
-from app.household import commitments, services
+from app.household import commitments, money, services
 from app.household.errors import hh_error
 from app.household.schemas import (
+    DeductionVersionCreate,
+    EntryReversal,
+    IncomeActualCreate,
+    IncomeSourceCreate,
+    IncomeSourceUpdate,
+    IncomeVersionCreate,
+    PotCreate,
+    PotEntryCreate,
+    PotTargetCreate,
+    PotTransfer,
+    PotUpdate,
     CommitmentAdopt,
     CommitmentCreate,
     CommitmentLabels,
@@ -312,3 +323,174 @@ async def release_commitment(
     meta = _meta(request, ctx, idempotency_key)
     return await _write(request, session, meta, body.model_dump(mode="json"),
                         lambda: commitments.release(session, meta, commitment_id, body.row_version))
+
+
+# --- income, payroll, pots (Wave 4) ---------------------------------------------------
+
+_MONTH_Q = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+
+def _month_or_now(month: Optional[str]):
+    return commitments.parse_month(month) if month else commitments.this_month()
+
+
+@router.get("/income")
+async def list_income(
+    month: Optional[str] = Query(default=None, pattern=_MONTH_Q),
+    include_archived: bool = Query(default=False),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Each income source with its expected and actual take-home pay for `month`."""
+    return await money.list_income(session, ctx.id, _month_or_now(month), include_archived)
+
+
+@router.post("/income", status_code=201)
+async def create_income_source(
+    body: IncomeSourceCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.create_income_source(session, meta, body))
+
+
+@router.patch("/income/{source_id}")
+async def update_income_source(
+    source_id: uuid.UUID, body: IncomeSourceUpdate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.update_income_source(session, meta, source_id, body))
+
+
+@router.post("/income/{source_id}/versions", status_code=201)
+async def add_income_version(
+    source_id: uuid.UUID, body: IncomeVersionCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.add_income_version(session, meta, source_id, body))
+
+
+@router.post("/income/{source_id}/actuals", status_code=201)
+async def record_income_actual(
+    source_id: uuid.UUID, body: IncomeActualCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.record_income_actual(session, meta, source_id, body))
+
+
+@router.post("/income/{source_id}/deductions", status_code=201)
+async def add_deduction_version(
+    source_id: uuid.UUID, body: DeductionVersionCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.add_deduction_version(session, meta, source_id, body))
+
+
+@router.get("/pots")
+async def list_pots(
+    month: Optional[str] = Query(default=None, pattern=_MONTH_Q),
+    include_archived: bool = Query(default=False),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Every pot with its allocated, settled, committed and available figures."""
+    return await money.list_pots(session, ctx.id, _month_or_now(month), include_archived)
+
+
+@router.get("/money")
+async def money_state(
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Cash backing, unallocated cash and the section 5.5 checks."""
+    return await money.money_state(session, ctx.id)
+
+
+@router.post("/pots", status_code=201)
+async def create_pot(
+    body: PotCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.create_pot(session, meta, body))
+
+
+@router.post("/pots/transfer", status_code=201)
+async def transfer_between_pots(
+    body: PotTransfer, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.transfer(session, meta, body))
+
+
+@router.get("/pots/{pot_id}")
+async def get_pot(
+    pot_id: uuid.UUID,
+    month: Optional[str] = Query(default=None, pattern=_MONTH_Q),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    return await money.get_pot(session, ctx.id, pot_id, _month_or_now(month))
+
+
+@router.patch("/pots/{pot_id}")
+async def update_pot(
+    pot_id: uuid.UUID, body: PotUpdate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.update_pot(session, meta, pot_id, body))
+
+
+@router.post("/pots/{pot_id}/targets", status_code=201)
+async def add_pot_target(
+    pot_id: uuid.UUID, body: PotTargetCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.add_pot_target(session, meta, pot_id, body))
+
+
+@router.post("/pots/{pot_id}/entries", status_code=201)
+async def add_pot_entry(
+    pot_id: uuid.UUID, body: PotEntryCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.add_entry(session, meta, pot_id, body))
+
+
+@router.post("/pot-entries/{entry_id}/reverse", status_code=201)
+async def reverse_pot_entry(
+    entry_id: uuid.UUID, body: EntryReversal, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: money.reverse_entry(session, meta, entry_id, body.note))

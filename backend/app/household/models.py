@@ -43,6 +43,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from app.models.account import Account
 from app.models.group import GroupMember
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.workspace import Workspace
 
@@ -287,8 +288,14 @@ class HouseholdCommitmentVersion(_Row, HouseholdBase):
                         name="ck_hh_commitment_version_responsibility"),
         CheckConstraint("responsibility = 'household' OR responsible_participant_id IS NOT NULL",
                         name="ck_hh_commitment_version_personal_named"),
-        CheckConstraint("funding IN ('pool', 'direct')", name="ck_hh_commitment_version_funding"),
-        CheckConstraint("funding = 'pool' OR payer_participant_id IS NOT NULL",
+        CheckConstraint("funding IN ('pool', 'direct', 'pot')", name="ck_hh_commitment_version_funding"),
+        CheckConstraint("(funding = 'pot') = (funding_pot_id IS NOT NULL)",
+                        name="ck_hh_commitment_version_pot_named"),
+        ForeignKeyConstraint(
+            ["workspace_id", "funding_pot_id"], ["hh_pot.workspace_id", "hh_pot.id"],
+            name="fk_hh_commitment_version_funding_pot",
+        ),
+        CheckConstraint("funding <> 'direct' OR payer_participant_id IS NOT NULL",
                         name="ck_hh_commitment_version_payer_named"),
         Index("ix_hh_commitment_version_commitment", "workspace_id", "commitment_id", "effective_from"),
     )
@@ -307,6 +314,8 @@ class HouseholdCommitmentVersion(_Row, HouseholdBase):
     responsible_participant_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
     funding: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'pool'"))
     payer_participant_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Added in hh_0004: the pot a pot-funded commitment is paid from (section 5).
+    funding_pot_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
@@ -339,6 +348,242 @@ class HouseholdCommitmentOverride(_Row, HouseholdBase):
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     amount_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+# --- Wave 4: income, payroll, pots and savings (hh_0003, hh_0004) -----------------
+
+_VERSION_KINDS = "kind IN ('start', 'change', 'stop')"
+
+
+def _composite(table: str, column: str, target: str, ondelete: Optional[str] = None) -> ForeignKeyConstraint:
+    """A workspace-safe reference to another hh_ table. No ondelete means NO ACTION:
+    checked at the end of the statement, so a workspace delete can cascade through."""
+    return ForeignKeyConstraint(
+        ["workspace_id", column], [f"{target}.workspace_id", f"{target}.id"],
+        name=f"fk_{table}_{column.removesuffix('_id')}", ondelete=ondelete,
+    )
+
+
+class _Labels:
+    """Label-only mutable columns (proposal 8.4) shared by income sources and pots."""
+
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    archived_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class HouseholdIncomeSource(_Row, _Labels, HouseholdBase):
+    """A wage or other income for a participant. `included` puts it in the basis."""
+
+    __tablename__ = "hh_income_source"
+    __table_args__ = (
+        _ws_unique("hh_income_source"),
+        _composite("hh_income_source", "participant_id", "hh_participant"),
+        CheckConstraint("kind IN ('wage', 'benefit', 'pension', 'other')", name="ck_hh_income_source_kind"),
+        CheckConstraint("length(btrim(name)) > 0", name="ck_hh_income_source_name"),
+        CheckConstraint("row_version >= 1", name="ck_hh_income_source_row_version"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    participant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'wage'"))
+    included: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    account_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Account.__table__.c.id, ondelete="SET NULL"), nullable=True
+    )
+
+
+class HouseholdIncomeVersion(_Row, HouseholdBase):
+    """Effective-dated expected take-home pay. Append-only."""
+
+    __tablename__ = "hh_income_version"
+    __table_args__ = (
+        _ws_unique("hh_income_version"),
+        UniqueConstraint("source_id", "effective_from", "revision", name="uq_hh_income_version_rev"),
+        _composite("hh_income_version", "source_id", "hh_income_source", "CASCADE"),
+        CheckConstraint("extract(day FROM effective_from) = 1", name="ck_hh_income_version_month_start"),
+        CheckConstraint("revision >= 1", name="ck_hh_income_version_revision"),
+        CheckConstraint(_VERSION_KINDS, name="ck_hh_income_version_kind"),
+        CheckConstraint("expected_net_pence >= 0", name="ck_hh_income_version_amount"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    expected_net_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class HouseholdIncomeActual(_Row, HouseholdBase):
+    """What arrived for a month (and the payroll deduction actually taken),
+    optionally linked to the real transaction. Append-only; the highest
+    revision for a source and month wins, `clear` undoes."""
+
+    __tablename__ = "hh_income_actual"
+    __table_args__ = (
+        _ws_unique("hh_income_actual"),
+        UniqueConstraint("source_id", "period_id", "revision", name="uq_hh_income_actual_rev"),
+        _composite("hh_income_actual", "source_id", "hh_income_source", "CASCADE"),
+        _composite("hh_income_actual", "period_id", "hh_period", "CASCADE"),
+        CheckConstraint("kind IN ('actual', 'clear')", name="ck_hh_income_actual_kind"),
+        CheckConstraint("(kind = 'actual') = (amount_pence IS NOT NULL)", name="ck_hh_income_actual_amount"),
+        CheckConstraint("amount_pence IS NULL OR amount_pence >= 0", name="ck_hh_income_actual_amount_sign"),
+        CheckConstraint("deducted_pence IS NULL OR deducted_pence >= 0", name="ck_hh_income_actual_deducted"),
+        CheckConstraint("revision >= 1", name="ck_hh_income_actual_revision"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    period_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    deducted_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    transaction_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Transaction.__table__.c.id, ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class HouseholdPot(_Row, _Labels, HouseholdBase):
+    """A virtual pot. Its figures are sums of hh_pot_entry (app/household/ledger.py)."""
+
+    __tablename__ = "hh_pot"
+    __table_args__ = (
+        _ws_unique("hh_pot"),
+        CheckConstraint("kind IN ('spending', 'savings', 'sinking')", name="ck_hh_pot_kind"),
+        CheckConstraint("length(btrim(name)) > 0", name="ck_hh_pot_name"),
+        CheckConstraint("row_version >= 1", name="ck_hh_pot_row_version"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'sinking'"))
+    linked_account_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Account.__table__.c.id, ondelete="SET NULL"), nullable=True
+    )
+
+
+class HouseholdPotTargetVersion(_Row, HouseholdBase):
+    """Effective-dated savings target and monthly allocation. Append-only."""
+
+    __tablename__ = "hh_pot_target_version"
+    __table_args__ = (
+        _ws_unique("hh_pot_target_version"),
+        UniqueConstraint("pot_id", "effective_from", "revision", name="uq_hh_pot_target_version_rev"),
+        _composite("hh_pot_target_version", "pot_id", "hh_pot", "CASCADE"),
+        CheckConstraint("extract(day FROM effective_from) = 1", name="ck_hh_pot_target_version_month_start"),
+        CheckConstraint("revision >= 1", name="ck_hh_pot_target_version_revision"),
+        CheckConstraint(_VERSION_KINDS, name="ck_hh_pot_target_version_kind"),
+        CheckConstraint("target_pence IS NULL OR target_pence >= 0", name="ck_hh_pot_target_version_target"),
+        CheckConstraint("monthly_allocation_pence >= 0", name="ck_hh_pot_target_version_monthly"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    pot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    target_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    monthly_allocation_pence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class HouseholdTxnClaim(_Row, HouseholdBase):
+    """One lock row per claimed Securo transaction: what has been claimed of it.
+    Writers lock it (SELECT ... FOR UPDATE), so two claims on one transaction
+    serialise; a trigger on hh_pot_entry repeats the check at commit."""
+
+    __tablename__ = "hh_txn_claim"
+    __table_args__ = (
+        _ws_unique("hh_txn_claim"),
+        UniqueConstraint("workspace_id", "transaction_id", name="uq_hh_txn_claim_transaction"),
+        CheckConstraint("claimed_pence >= 0 AND claimed_pence <= eligible_pence", name="ck_hh_txn_claim_range"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Transaction.__table__.c.id, ondelete="CASCADE"), nullable=False
+    )
+    eligible_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    claimed_pence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class HouseholdPotEntry(_Row, HouseholdBase):
+    """The pot ledger. Append-only: a correction is a reversal (same kind, opposite sign)."""
+
+    __tablename__ = "hh_pot_entry"
+    __table_args__ = (
+        _ws_unique("hh_pot_entry"),
+        _composite("hh_pot_entry", "pot_id", "hh_pot"),
+        _composite("hh_pot_entry", "period_id", "hh_period"),
+        _composite("hh_pot_entry", "commitment_id", "hh_commitment"),
+        _composite("hh_pot_entry", "related_entry_id", "hh_pot_entry", "SET NULL (related_entry_id)"),
+        _composite("hh_pot_entry", "reverses_entry_id", "hh_pot_entry", "CASCADE"),
+        UniqueConstraint("reverses_entry_id", name="uq_hh_pot_entry_reverses"),
+        CheckConstraint(
+            "kind IN ('allocation', 'release', 'transfer_in', 'transfer_out', 'debit_spend', 'card_spend', "
+            "'card_repaid', 'refund', 'credit_consumed')", name="ck_hh_pot_entry_kind",
+        ),
+        CheckConstraint("amount_pence <> 0", name="ck_hh_pot_entry_amount"),
+        CheckConstraint("(reverses_entry_id IS NULL) = (amount_pence > 0)", name="ck_hh_pot_entry_reversal_sign"),
+        Index("ix_hh_pot_entry_pot", "workspace_id", "pot_id", "occurred_on"),
+        Index("ix_hh_pot_entry_transaction", "workspace_id", "transaction_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    pot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    amount_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    occurred_on: Mapped[date] = mapped_column(Date, nullable=False)
+    period_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    card_account_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Account.__table__.c.id, ondelete="SET NULL"), nullable=True
+    )
+    transaction_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Transaction.__table__.c.id, ondelete="CASCADE"), nullable=True
+    )
+    commitment_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    related_entry_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reverses_entry_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class HouseholdDeductionVersion(_Row, HouseholdBase):
+    """Effective-dated payroll deduction that pays a commitment (for example a
+    salary-sacrifice car). Append-only."""
+
+    __tablename__ = "hh_deduction_version"
+    __table_args__ = (
+        _ws_unique("hh_deduction_version"),
+        UniqueConstraint("source_id", "commitment_id", "effective_from", "revision",
+                         name="uq_hh_deduction_version_rev"),
+        _composite("hh_deduction_version", "source_id", "hh_income_source", "CASCADE"),
+        _composite("hh_deduction_version", "commitment_id", "hh_commitment", "CASCADE"),
+        CheckConstraint("extract(day FROM effective_from) = 1", name="ck_hh_deduction_version_month_start"),
+        CheckConstraint("revision >= 1", name="ck_hh_deduction_version_revision"),
+        CheckConstraint(_VERSION_KINDS, name="ck_hh_deduction_version_kind"),
+        CheckConstraint("amount_pence >= 0", name="ck_hh_deduction_version_amount"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    commitment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 HOUSEHOLD_TABLES = tuple(sorted(HouseholdBase.metadata.tables))

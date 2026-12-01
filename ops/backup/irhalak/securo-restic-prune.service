@@ -1,0 +1,9 @@
+[Unit]
+Description=Prune Securo's restic snapshots (keep 14 daily, 8 weekly, 12 monthly)
+
+[Service]
+Type=oneshot
+User=restic
+Group=restic
+ExecStart=/usr/local/sbin/securo-restic-prune
+NoNewPrivileges=yes

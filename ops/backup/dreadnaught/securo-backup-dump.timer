@@ -1,0 +1,10 @@
+[Unit]
+Description=Securo nightly database dump at 02:15 UTC
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=true
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

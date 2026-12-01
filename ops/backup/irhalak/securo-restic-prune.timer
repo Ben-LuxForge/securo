@@ -1,0 +1,11 @@
+# Sunday 04:20 UTC: after LuxHome's prune (04:00, up to 10 minutes late) and before
+# Securo's restore test on Kemel (04:30).
+[Unit]
+Description=Weekly prune of Securo's restic snapshots
+
+[Timer]
+OnCalendar=Sun *-*-* 04:20:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,21 @@
+[Unit]
+Description=Securo nightly database dump to /srv/spare/securo
+Wants=network-online.target
+After=network-online.target docker.service 5050d.service
+
+[Service]
+Type=oneshot
+User=securo-backup
+Group=securo-backup
+SupplementaryGroups=docker
+# The LuxRail environment token for securo/dev, root-only on disk.
+LoadCredential=luxrail-token:/etc/securo-backup/luxrail-token
+StateDirectory=securo-backup
+Environment=HOME=/var/lib/securo-backup
+ExecStart=/usr/local/sbin/securo-backup-dump
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/spare/securo
+ProtectHome=yes
+TimeoutStartSec=1800

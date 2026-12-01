@@ -56,7 +56,7 @@ async def test_securo_first_household_second_and_off_means_untouched():
 
         on = migrate(url, "upgrade", household=True)
         assert on.returncode == 0, on.stderr
-        assert await _scalar(url, "SELECT version_num FROM hh_alembic_version") == "hh_0002"
+        assert await _scalar(url, "SELECT version_num FROM hh_alembic_version") == "hh_0004"
         assert migrate(url, "check-heads", household=True).returncode == 0
 
         # Turning the module off again leaves the household data where it is.

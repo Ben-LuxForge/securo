@@ -1,0 +1,12 @@
+[Unit]
+Description=Securo weekly restore test from the restic store
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+StateDirectory=securo-restore-test
+ExecStart=/usr/local/sbin/securo-restore-test
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=3600

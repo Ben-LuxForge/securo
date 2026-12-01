@@ -128,7 +128,7 @@ class OwnershipRead(BaseModel):
 Frequency = Literal["weekly", "biweekly", "monthly", "quarterly", "semiannual", "yearly"]
 CommitmentKind = Literal["bill", "allocation", "debt_payment"]
 Responsibility = Literal["household", "personal"]
-Funding = Literal["pool", "direct"]
+Funding = Literal["pool", "direct", "pot"]
 _MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 
 
@@ -148,6 +148,7 @@ class CommitmentCreate(BaseModel):
     responsible_participant_id: Optional[uuid.UUID] = None
     funding: Funding = "pool"
     payer_participant_id: Optional[uuid.UUID] = None
+    funding_pot_id: Optional[uuid.UUID] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
     note: Optional[str] = Field(default=None, max_length=2000)
 
@@ -163,6 +164,7 @@ class CommitmentAdopt(BaseModel):
     responsible_participant_id: Optional[uuid.UUID] = None
     funding: Funding = "pool"
     payer_participant_id: Optional[uuid.UUID] = None
+    funding_pot_id: Optional[uuid.UUID] = None
 
 
 class CommitmentVersionCreate(BaseModel):
@@ -180,6 +182,7 @@ class CommitmentVersionCreate(BaseModel):
     responsible_participant_id: Optional[uuid.UUID] = None
     funding: Optional[Funding] = None
     payer_participant_id: Optional[uuid.UUID] = None
+    funding_pot_id: Optional[uuid.UUID] = None
     note: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -205,3 +208,126 @@ class ReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     row_version: int = Field(ge=1)
+
+
+# --- Wave 4: income, payroll, pots ---------------------------------------------------
+
+VersionKind = Literal["start", "change", "stop"]
+
+
+class IncomeSourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    participant_id: uuid.UUID
+    name: str = Field(min_length=1, max_length=100)
+    kind: Literal["wage", "benefit", "pension", "other"] = "wage"
+    included: bool = True
+    account_id: Optional[uuid.UUID] = None
+    start_month: str = Field(pattern=_MONTH)
+    expected_net_pence: int = Field(ge=0, le=10**13)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class IncomeSourceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_version: int = Field(ge=1)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    included: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    sort_order: Optional[int] = None
+    archived: Optional[bool] = None
+
+
+class IncomeVersionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["change", "stop"]
+    effective_month: str = Field(pattern=_MONTH)
+    expected_net_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class IncomeActualCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str = Field(pattern=_MONTH)
+    kind: Literal["actual", "clear"] = "actual"
+    amount_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    deducted_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    transaction_id: Optional[uuid.UUID] = None
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class DeductionVersionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    commitment_id: uuid.UUID
+    kind: VersionKind
+    effective_month: str = Field(pattern=_MONTH)
+    amount_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class PotCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    kind: Literal["spending", "savings", "sinking"] = "sinking"
+    linked_account_id: Optional[uuid.UUID] = None
+    start_month: str = Field(pattern=_MONTH)
+    target_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    monthly_allocation_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class PotUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_version: int = Field(ge=1)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    sort_order: Optional[int] = None
+    archived: Optional[bool] = None
+
+
+class PotTargetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: VersionKind
+    effective_month: str = Field(pattern=_MONTH)
+    target_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    monthly_allocation_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class PotEntryCreate(BaseModel):
+    """One ledger entry. Transfers between pots use /pots/transfer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["allocation", "release", "debit_spend", "card_spend", "card_repaid", "refund",
+                  "credit_consumed"]
+    amount_pence: int = Field(gt=0, le=10**13)
+    occurred_on: Optional[date] = None
+    card_account_id: Optional[uuid.UUID] = None
+    transaction_id: Optional[uuid.UUID] = None
+    commitment_id: Optional[uuid.UUID] = None
+    related_entry_id: Optional[uuid.UUID] = None
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class PotTransfer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_pot_id: uuid.UUID
+    to_pot_id: uuid.UUID
+    amount_pence: int = Field(gt=0, le=10**13)
+    occurred_on: Optional[date] = None
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class EntryReversal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: Optional[str] = Field(default=None, max_length=2000)

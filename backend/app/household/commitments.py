@@ -79,6 +79,7 @@ def to_terms(row: HouseholdCommitmentVersion) -> schedule.Terms:
         responsible_participant_id=str(row.responsible_participant_id) if row.responsible_participant_id else None,
         funding=row.funding,
         payer_participant_id=str(row.payer_participant_id) if row.payer_participant_id else None,
+        funding_pot_id=str(row.funding_pot_id) if row.funding_pot_id else None,
     )
 
 
@@ -119,6 +120,7 @@ def _version_json(row: HouseholdCommitmentVersion, until: Optional[date], in_for
         "responsible_participant_id": str(row.responsible_participant_id) if row.responsible_participant_id else None,
         "funding": row.funding,
         "payer_participant_id": str(row.payer_participant_id) if row.payer_participant_id else None,
+        "funding_pot_id": str(row.funding_pot_id) if row.funding_pot_id else None,
         "note": row.note, "in_timeline": in_force, "created_at": row.created_at.isoformat(),
     }
 
@@ -250,6 +252,7 @@ def _captured_version(rows: list[HouseholdCommitmentVersion], seen: RowTerms, mo
         anchor_date=anchor, responsibility=previous.responsibility,
         responsible_participant_id=previous.responsible_participant_id, funding=previous.funding,
         payer_participant_id=previous.payer_participant_id,
+        funding_pot_id=previous.funding_pot_id,
     )
     return kind, effective, terms
 
@@ -269,6 +272,7 @@ def _version_row(meta: WriteMeta, commitment: HouseholdCommitment, terms: schedu
         if terms.responsible_participant_id else None,
         funding=terms.funding,
         payer_participant_id=uuid.UUID(terms.payer_participant_id) if terms.payer_participant_id else None,
+        funding_pot_id=uuid.UUID(terms.funding_pot_id) if terms.funding_pot_id else None,
         note=note,
     )
 
@@ -385,6 +389,14 @@ async def _participant_ok(session: AsyncSession, workspace_id: uuid.UUID, partic
 async def _check_terms(session: AsyncSession, workspace_id: uuid.UUID, terms: schedule.Terms) -> None:
     await _participant_ok(session, workspace_id, terms.responsible_participant_id)
     await _participant_ok(session, workspace_id, terms.payer_participant_id)
+    if terms.funding_pot_id:
+        from app.household.models import HouseholdPot
+
+        found = await session.scalar(select(HouseholdPot.id).where(
+            HouseholdPot.workspace_id == workspace_id, HouseholdPot.id == uuid.UUID(terms.funding_pot_id),
+            HouseholdPot.archived_at.is_(None)))
+        if found is None:
+            raise hh_error(422, "HH_WORKSPACE_MISMATCH", "That pot is not an active pot here.")
 
 
 def _schedule_or_422(existing: list[schedule.Terms], new: schedule.Terms) -> None:
@@ -415,6 +427,7 @@ async def create_commitment(session: AsyncSession, meta: WriteMeta, body) -> tup
         responsible_participant_id=str(body.responsible_participant_id) if body.responsible_participant_id else None,
         funding=body.funding,
         payer_participant_id=str(body.payer_participant_id) if body.payer_participant_id else None,
+        funding_pot_id=str(body.funding_pot_id) if body.funding_pot_id else None,
     )
     _schedule_or_422([], terms)
     await _check_terms(session, meta.ctx.id, terms)
@@ -473,6 +486,7 @@ async def adopt(session: AsyncSession, meta: WriteMeta, body) -> tuple[int, Any]
         responsible_participant_id=str(body.responsible_participant_id) if body.responsible_participant_id else None,
         funding=body.funding,
         payer_participant_id=str(body.payer_participant_id) if body.payer_participant_id else None,
+        funding_pot_id=str(body.funding_pot_id) if body.funding_pot_id else None,
     )
     _schedule_or_422([], terms)
     await _check_terms(session, meta.ctx.id, terms)
@@ -529,11 +543,14 @@ async def add_version(session: AsyncSession, meta: WriteMeta, commitment_id: uui
         responsible_participant_id=pick("responsible_participant_id", previous.responsible_participant_id),
         funding=fields.get("funding", previous.funding),
         payer_participant_id=pick("payer_participant_id", previous.payer_participant_id),
+        funding_pot_id=pick("funding_pot_id", previous.funding_pot_id),
     )
     if terms.responsibility == "household":
         terms = replace(terms, responsible_participant_id=None)
-    if terms.funding == "pool":
+    if terms.funding != "direct":
         terms = replace(terms, payer_participant_id=None)
+    if terms.funding != "pot":
+        terms = replace(terms, funding_pot_id=None)
     _schedule_or_422(existing, terms)
     await _check_terms(session, meta.ctx.id, terms)
     before = await commitment_json(session, commitment, effective)

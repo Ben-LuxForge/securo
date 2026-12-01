@@ -63,6 +63,8 @@ def test_household_tables_are_not_on_securo_metadata():
     assert set(HouseholdBase.metadata.tables) == {
         "hh_settings", "hh_participant", "hh_ownership", "hh_event", "hh_idempotency",
         "hh_period", "hh_commitment", "hh_commitment_version", "hh_commitment_override",
+        "hh_income_source", "hh_income_version", "hh_income_actual", "hh_pot", "hh_pot_target_version",
+        "hh_txn_claim", "hh_pot_entry", "hh_deduction_version",
     }
 
 
@@ -85,6 +87,12 @@ def test_cross_metadata_foreign_keys_resolve_to_securo_tables():
         "hh_participant.group_member_id->group_members",
         "hh_ownership.account_id->accounts",
         "hh_commitment.recurring_transaction_id->recurring_transactions",
+        "hh_income_source.account_id->accounts",
+        "hh_income_actual.transaction_id->transactions",
+        "hh_pot.linked_account_id->accounts",
+        "hh_pot_entry.card_account_id->accounts",
+        "hh_pot_entry.transaction_id->transactions",
+        "hh_txn_claim.transaction_id->transactions",
     } <= securo_targets
 
 

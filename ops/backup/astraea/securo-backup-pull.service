@@ -1,0 +1,12 @@
+[Unit]
+Description=Pull Securo dumps from Dreadnaught into the restic store
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/securo-backup-pull
+StateDirectory=securo-pull
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=3600

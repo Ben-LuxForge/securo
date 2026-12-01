@@ -39,6 +39,7 @@ class Terms:
     responsible_participant_id: Optional[str] = None
     funding: str = "pool"
     payer_participant_id: Optional[str] = None
+    funding_pot_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,8 @@ def validate(timeline: Sequence[Terms]) -> None:
             raise ScheduleError("A personal commitment names the participant responsible.")
         if version.funding == "direct" and not version.payer_participant_id:
             raise ScheduleError("A directly paid commitment names who pays it.")
+        if (version.funding == "pot") != bool(version.funding_pot_id):
+            raise ScheduleError("A pot-funded commitment names its pot, and only it does.")
 
 
 def check_next(existing: Iterable[Terms], new: Terms) -> list[Terms]:

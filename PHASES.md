@@ -62,7 +62,8 @@ Read this before starting work; update it as part of each approved commit.
 | --- | --- | --- | --- | --- |
 | Wave 1 | `Dev` (no application code) | 0.0.1 | Done; go for LuxRail with conditions; 24-hour soak re-check owed | none (committed straight to `Dev` on approval) |
 | 01 (Wave 2) | `phase-01-household-module-foundations` | 0.0.2 | Done; merged into `Dev` | [#1](https://github.com/Ben-LuxForge/securo/pull/1), merge `a78f8cf` |
-| 02 (Wave 3) | `phase-02-household-periods-commitments` | 0.0.3 | Committed; pull request into `Dev` open, merge awaiting approval | opened on approval |
+| 02 (Wave 3) | `phase-02-household-periods-commitments` | 0.0.3 | Done; merged into `Dev` | [#2](https://github.com/Ben-LuxForge/securo/pull/2), merge `0e67332` |
+| 03 (Wave 4) | `phase-03-household-income-pots` | 0.0.4 | Committed; pull request into `Dev` open, merge awaiting approval | opened on approval |
 
 ## Log
 
@@ -139,3 +140,20 @@ Read this before starting work; update it as part of each approved commit.
   Wave 3, pushing `phase-02-household-periods-commitments` and opening a pull request into `Dev`.
   Merging still needs his word. The backup scripts and units (`L:\LuxForge\securo-wave1\backup\`)
   are not part of this commit; they go into the repository with the next wave.
+- 2026-12-01 13:54 UTC, Ben in the Luxhome project thread: "merge 2". Pull request #2
+  (https://github.com/Ben-LuxForge/securo/pull/2) merged into `Dev` at 13:54 UTC as merge commit
+  `0e673321caa10e80e9641d2c4721d4b0d16e4483`. Wave 3 (phase 02, version 0.0.3) is done.
+- 2026-12-01 14:00 to 14:52 UTC: Wave 4 built on `phase-03-household-income-pots`. Checks on
+  Kemel, PostgreSQL 16 (pgvector), run as a non-root user:
+  - household suite: 98 passed;
+  - ruff and ty: clean;
+  - upstream backend, module off: 10168 passed, 3 failed, 3 skipped;
+  - upstream backend, module on: 10191 passed, the same 3 failed, 3 skipped (23 write-gate cases
+    for the household routes);
+  - frontend: 2471 passed; eslint clean; the build succeeds.
+  The 3 failures are the 2 known bank-sync plugin tests and `test_cash_flow_yearly_recurring`. The
+  last one also fails on unmodified v0.23.0 on 1 December: it depends on the date. Throwaway
+  database and network removed.
+- 2026-12-01 16:45 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  Wave 4 (including `ops/backup/`), pushing `phase-03-household-income-pots` and opening a pull
+  request into `Dev`. Merging still needs his word.

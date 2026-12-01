@@ -6,44 +6,13 @@ import asyncio
 import uuid
 
 import pytest
-import pytest_asyncio
-from fastapi import FastAPI, Request
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
-from app.core.auth import current_active_user
-from app.core.database import get_async_session
-from app.household.api import router
 from app.household.models import HouseholdEvent, HouseholdParticipant
-from app.models.user import User
+from household_tests.household_helpers import as_
+from household_tests.household_helpers import enable as _enable
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
-
-
-@pytest_asyncio.fixture(loop_scope="session")
-async def api(hh_sessions):
-    app = FastAPI()
-    app.include_router(router)
-
-    async def session_override():
-        async with hh_sessions() as session:
-            yield session
-
-    async def user_override(request: Request) -> User:
-        async with hh_sessions() as session:
-            return await session.get(User, uuid.UUID(request.headers["x-test-user"]))
-
-    app.dependency_overrides[get_async_session] = session_override
-    app.dependency_overrides[current_active_user] = user_override
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        yield client
-
-
-def as_(user_id, workspace_id, key: str | None = None) -> dict:
-    headers = {"x-test-user": str(user_id), "X-Workspace-Id": str(workspace_id)}
-    if key:
-        headers["Idempotency-Key"] = key
-    return headers
 
 
 async def _events(hh_sessions, workspace_id) -> int:
@@ -51,22 +20,6 @@ async def _events(hh_sessions, workspace_id) -> int:
         return await session.scalar(
             select(func.count()).select_from(HouseholdEvent).where(HouseholdEvent.workspace_id == workspace_id)
         )
-
-
-async def _enable(api, side):
-    got = (await api.get("/api/household/settings", headers=as_(side.owner_id, side.workspace_id))).json()
-    r = await api.put("/api/household/settings", headers=as_(side.owner_id, side.workspace_id),
-                      json={"row_version": got["row_version"], "enabled": True})
-    assert r.status_code == 200, r.text
-    return r.json()
-
-
-@pytest_asyncio.fixture(loop_scope="session")
-async def on(api, world):
-    """The synthetic world with the module turned on in both workspaces."""
-    for side in (world.one, world.two):
-        await _enable(api, side)
-    return world
 
 
 # --- settings and gates ---------------------------------------------------------

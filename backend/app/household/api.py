@@ -19,14 +19,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
-from app.household import services
+from app.household import commitments, services
 from app.household.errors import hh_error
 from app.household.schemas import (
+    CommitmentAdopt,
+    CommitmentCreate,
+    CommitmentLabels,
+    CommitmentOverrideCreate,
+    CommitmentVersionCreate,
     OwnershipRead,
     OwnershipSet,
     ParticipantCreate,
     ParticipantRead,
     ParticipantUpdate,
+    ReleaseRequest,
     SettingsRead,
     SettingsUpdate,
 )
@@ -174,3 +180,135 @@ async def set_ownership(
     meta = _meta(request, ctx, idempotency_key)
     return await _write(request, session, meta, body.model_dump(mode="json"),
                         lambda: services.set_ownership(session, meta, account_id, body))
+
+
+# --- periods and commitments (Wave 3) --------------------------------------------
+
+@router.get("/periods")
+async def list_periods(
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    return await commitments.list_periods(session, ctx.id)
+
+
+@router.put("/periods/{month}")
+async def open_period(
+    month: str,
+    request: Request,
+    ctx: WorkspaceContext = Depends(household_writer),
+    session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Open a month as a draft; opening it again changes nothing."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, {"month": month},
+                        lambda: commitments.open_period(session, meta, month))
+
+
+@router.get("/commitments")
+async def list_commitments(
+    request: Request,
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    include_archived: bool = Query(default=False),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Every commitment with its terms for `month` (default: this month).
+
+    Reading also notices edits made on Securo's recurring page and writes the
+    household's current terms through, so it may record events."""
+    meta = _meta(request, ctx, None)
+    target = commitments.parse_month(month) if month else commitments.this_month()
+    return await commitments.list_commitments(session, meta, target, include_archived)
+
+
+@router.get("/commitments/candidates")
+async def commitment_candidates(
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Securo recurring bills not yet in the plan."""
+    return await commitments.candidates(session, ctx.id)
+
+
+@router.post("/commitments", status_code=201)
+async def create_commitment(
+    body: CommitmentCreate,
+    request: Request,
+    ctx: WorkspaceContext = Depends(household_writer),
+    session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: commitments.create_commitment(session, meta, body))
+
+
+@router.post("/commitments/adopt", status_code=201)
+async def adopt_commitment(
+    body: CommitmentAdopt,
+    request: Request,
+    ctx: WorkspaceContext = Depends(household_writer),
+    session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: commitments.adopt(session, meta, body))
+
+
+@router.patch("/commitments/{commitment_id}")
+async def update_commitment(
+    commitment_id: uuid.UUID,
+    body: CommitmentLabels,
+    request: Request,
+    ctx: WorkspaceContext = Depends(household_writer),
+    session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: commitments.update_labels(session, meta, commitment_id, body))
+
+
+@router.post("/commitments/{commitment_id}/versions", status_code=201)
+async def add_commitment_version(
+    commitment_id: uuid.UUID,
+    body: CommitmentVersionCreate,
+    request: Request,
+    ctx: WorkspaceContext = Depends(household_writer),
+    session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: commitments.add_version(session, meta, commitment_id, body))
+
+
+@router.post("/commitments/{commitment_id}/overrides", status_code=201)
+async def add_commitment_override(
+    commitment_id: uuid.UUID,
+    body: CommitmentOverrideCreate,
+    request: Request,
+    ctx: WorkspaceContext = Depends(household_writer),
+    session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: commitments.add_override(session, meta, commitment_id, body))
+
+
+@router.post("/commitments/{commitment_id}/release")
+async def release_commitment(
+    commitment_id: uuid.UUID,
+    body: ReleaseRequest,
+    request: Request,
+    ctx: WorkspaceContext = Depends(household_writer),
+    session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: commitments.release(session, meta, commitment_id, body.row_version))

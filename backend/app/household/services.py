@@ -67,12 +67,13 @@ def record_event(
     entity_id: Optional[uuid.UUID],
     before: Any,
     after: Any,
+    actor_kind: str = "user",
 ) -> None:
     session.add(
         HouseholdEvent(
             workspace_id=meta.ctx.id,
             created_by=meta.ctx.user_id,
-            actor_kind="user",
+            actor_kind=actor_kind,
             action=action,
             entity_kind=entity_kind,
             entity_id=entity_id,
@@ -321,13 +322,21 @@ async def delete_participant(
     before = ParticipantRead.model_validate(row).model_dump(mode="json")
     if row_version != row.row_version:
         raise hh_error(409, "HH_STALE", "The participant changed since it was read.", current=before)
+    from app.household.models import HouseholdCommitmentVersion
+
     used = await session.scalar(
         select(func.count()).select_from(HouseholdOwnership).where(
             HouseholdOwnership.workspace_id == meta.ctx.id, HouseholdOwnership.participant_id == row.id
         )
+    ) or await session.scalar(
+        select(func.count()).select_from(HouseholdCommitmentVersion).where(
+            HouseholdCommitmentVersion.workspace_id == meta.ctx.id,
+            (HouseholdCommitmentVersion.responsible_participant_id == row.id)
+            | (HouseholdCommitmentVersion.payer_participant_id == row.id),
+        )
     )
     if used:
-        raise hh_error(409, "HH_IN_USE", "This participant owns accounts. Archive it instead.")
+        raise hh_error(409, "HH_IN_USE", "This participant owns accounts or appears in commitments. Archive it instead.")
     await session.delete(row)
     record_event(session, meta, "participant.deleted", "participant", participant_id, before, None)
     return status.HTTP_200_OK, {"deleted": str(participant_id)}

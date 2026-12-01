@@ -43,6 +43,8 @@ import { UpdateAvailableBanner } from '@/components/update-available-banner'
 import { UpdateAvailableDialog } from '@/components/update-available-dialog'
 import { WorkspaceSwitcher } from '@/components/workspace-switcher'
 import { navItems, visibleNavItems, type NavItem } from '@/lib/nav-items'
+// LuxForge fork, household hook 9 (LUXFORGE.md).
+import { HouseholdNav } from '@/household/components/household-nav'
 import {
   Menu,
   ChevronLeft,
@@ -428,6 +430,8 @@ export function AppLayout() {
                 so until the workspace list lands there is no honest answer
                 — a placeholder beats both an empty sidebar and a guess. */}
             {workspaceLoading && <NavSkeleton />}
+            {/* LuxForge fork, household hook 9: household links, only when the module is on. */}
+            {!workspaceLoading && <HouseholdNav collapsed={desktopSidebarCollapsed} onNavigate={() => setSidebarOpen(false)} />}
             {!workspaceLoading && finalNavItems.map((item, idx) => {
               if (item.type === 'separator') {
                 // The first separator sits right below the search bar

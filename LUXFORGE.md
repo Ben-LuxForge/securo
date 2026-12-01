@@ -51,8 +51,9 @@ LuxForge's household planning lives in its own package and is off unless switche
 
 | Where | What |
 | --- | --- |
-| `backend/app/household/` | Models, services, API (`/api/household`), migrate wrapper, row-security grants |
-| `backend/household_migrations/`, `backend/household_alembic.ini` | The household migration chain (`hh_alembic_version`, `hh_0001` onwards) |
+| `backend/app/household/` | Models, services, API (`/api/household`), schedule rules, migrate wrapper, row-security grants |
+| `frontend/src/household/` | Commitments page, household nav and route guard, API client, English strings, tests |
+| `backend/household_migrations/`, `backend/household_alembic.ini` | The household migration chain (`hh_alembic_version`; `hh_0001` foundations, `hh_0002` periods and commitments) |
 | `backend/household_tests/` | Household tests, outside Securo's `tests/` |
 | `backend/scripts/check_household_migration_chain.py` | The chain checker |
 | `docs/luxforge/adr/` | LuxForge decision records (L0001 onwards) |
@@ -69,6 +70,11 @@ merging an upstream release:
 | 2 | `backend/app/services/module_service.py` | `ModuleId.HOUSEHOLD`, its catalog entry and `HouseholdModuleProvider` |
 | 3 | `backend/app/core/config.py` | `household_enabled` setting |
 | 7 | `docker-compose.yml` | Migrate job and start-up check run `python -m app.household.migrate` |
+| 9 | `frontend/src/components/app-layout.tsx` | Sidebar slot for the household links (shown only when the module is on) |
+| 10 | `frontend/src/App.tsx` | Household routes; `/recurring` redirects to Commitments when the module is on |
+
+Hooks 8 and 16 from the plan are not used: the household module id, nav link and English strings
+live in `frontend/src/household/` so Securo's pinned frontend tests stay unchanged (see L0002).
 
 Commands, from `backend/`:
 
@@ -83,3 +89,7 @@ HOUSEHOLD_TEST_URL=postgresql+asyncpg://... uv run pytest household_tests -p no:
 On LuxRail, the pre-deploy command becomes `python -m app.household.migrate upgrade` and the
 start command's schema check becomes `python -m app.household.migrate check-heads`. This needs
 an image built from this fork: the published upstream images have no household code.
+
+Securo internals the household calls directly (check at every upstream merge):
+`category_line_service.rescale_template_lines`, `fx_rate_service.stamp_primary_amount` and
+`recurring_transaction_service._first_occurrence_on_or_after` (write-through to recurring rows, L0002).

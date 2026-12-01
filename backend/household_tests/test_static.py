@@ -62,6 +62,7 @@ def test_household_tables_are_not_on_securo_metadata():
     assert not [t for t in Base.metadata.tables if t.startswith("hh_")]
     assert set(HouseholdBase.metadata.tables) == {
         "hh_settings", "hh_participant", "hh_ownership", "hh_event", "hh_idempotency",
+        "hh_period", "hh_commitment", "hh_commitment_version", "hh_commitment_override",
     }
 
 
@@ -83,6 +84,7 @@ def test_cross_metadata_foreign_keys_resolve_to_securo_tables():
         "hh_participant.user_id->users",
         "hh_participant.group_member_id->group_members",
         "hh_ownership.account_id->accounts",
+        "hh_commitment.recurring_transaction_id->recurring_transactions",
     } <= securo_targets
 
 

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
-from app.household import commitments, money, services
+from app.household import commitments, contribution, money, services
 from app.household.errors import hh_error
 from app.household.schemas import (
     DeductionVersionCreate,
@@ -28,6 +28,7 @@ from app.household.schemas import (
     IncomeSourceCreate,
     IncomeSourceUpdate,
     IncomeVersionCreate,
+    MethodPolicySet,
     PotCreate,
     PotEntryCreate,
     PotTargetCreate,
@@ -494,3 +495,29 @@ async def reverse_pot_entry(
     meta = _meta(request, ctx, idempotency_key)
     return await _write(request, session, meta, body.model_dump(mode="json"),
                         lambda: money.reverse_entry(session, meta, entry_id, body.note))
+
+
+# --- the contribution engine (Wave 5) -------------------------------------------------
+
+@router.get("/plan/{month}/calculation")
+async def calculate_month(
+    month: str,
+    funds_pence: int = Query(default=0, ge=0, le=10**13),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Each person's responsibility and remaining transfer for the month, from the
+    stored inputs, with the exceptions and the conservation checks. Reads only."""
+    return await contribution.calculate_month(session, ctx.id, month, funds_pence)
+
+
+@router.put("/plan/{month}/method", status_code=201)
+async def set_month_method(
+    month: str, body: MethodPolicySet, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Use a different method for one draft month (G3), or clear it back to the default."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, {"month": month, **body.model_dump(mode="json")},
+                        lambda: contribution.set_method_policy(session, meta, month, body))

@@ -63,7 +63,8 @@ Read this before starting work; update it as part of each approved commit.
 | Wave 1 | `Dev` (no application code) | 0.0.1 | Done; go for LuxRail with conditions; 24-hour soak re-check owed | none (committed straight to `Dev` on approval) |
 | 01 (Wave 2) | `phase-01-household-module-foundations` | 0.0.2 | Done; merged into `Dev` | [#1](https://github.com/Ben-LuxForge/securo/pull/1), merge `a78f8cf` |
 | 02 (Wave 3) | `phase-02-household-periods-commitments` | 0.0.3 | Done; merged into `Dev` | [#2](https://github.com/Ben-LuxForge/securo/pull/2), merge `0e67332` |
-| 03 (Wave 4) | `phase-03-household-income-pots` | 0.0.4 | Committed; pull request into `Dev` open, merge awaiting approval | opened on approval |
+| 03 (Wave 4) | `phase-03-household-income-pots` | 0.0.4 | Done; merged into `Dev` | [#3](https://github.com/Ben-LuxForge/securo/pull/3), merge `ece52d4` |
+| 04 (Wave 5) | `phase-04-household-contribution-engine` | 0.0.5 | Committed; pull request open into `Dev` | see log |
 
 ## Log
 
@@ -157,3 +158,20 @@ Read this before starting work; update it as part of each approved commit.
 - 2026-12-01 16:45 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
   Wave 4 (including `ops/backup/`), pushing `phase-03-household-income-pots` and opening a pull
   request into `Dev`. Merging still needs his word.
+- 2026-12-01 20:40 UTC: Ben merged pull request #3 (https://github.com/Ben-LuxForge/securo/pull/3)
+  into `Dev` as merge commit `ece52d4e815b0a9de51c6822e9f88c73a5823116`. Wave 4 (phase 03, version
+  0.0.4) is done.
+- 2026-12-01 20:45 to 21:26 UTC: Wave 5 built on `phase-04-household-contribution-engine`. Checks on
+  Kemel, PostgreSQL 16 (pgvector), run as a non-root user:
+  - household suite: 124 passed (19 engine tests, including V1 to V11 and 10,000 generated
+    households; 7 contribution API tests);
+  - ruff and ty: clean;
+  - upstream backend, module off: 10168 passed, 3 failed, 3 skipped;
+  - upstream backend, module on: 10192 passed, the same 3 failed, 3 skipped (24 write-gate cases
+    for the household routes);
+  - frontend: 2471 passed; eslint clean; the build succeeds.
+  The 3 failures are the same as Wave 4's: 2 bank-sync plugin tests and the date-dependent
+  `test_cash_flow_yearly_recurring`. Throwaway database and network removed.
+- 2026-12-01 21:27 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  Wave 5, pushing `phase-04-household-contribution-engine` and opening a pull request into `Dev`.
+  Merging still needs his word.

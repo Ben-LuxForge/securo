@@ -92,6 +92,8 @@ class HouseholdSettings(_Row, HouseholdBase):
     approver_policy: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'managers'"))
     match_tolerance_days: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("3"))
     match_tolerance_pence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    # G4: the alternative that puts personal commitments into the basis (added in hh_0005).
+    personal_in_basis: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     row_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -583,6 +585,35 @@ class HouseholdDeductionVersion(_Row, HouseholdBase):
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     amount_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+# --- Wave 5: engine policy (hh_0005) ------------------------------------------------
+
+class HouseholdMethodPolicy(_Row, HouseholdBase):
+    """A month's own contribution method, overriding the household default
+    (G3). Append-only; the highest revision for a period wins, `clear` goes
+    back to the default."""
+
+    __tablename__ = "hh_method_policy"
+    __table_args__ = (
+        _ws_unique("hh_method_policy"),
+        UniqueConstraint("period_id", "revision", name="uq_hh_method_policy_rev"),
+        _composite("hh_method_policy", "period_id", "hh_period", "CASCADE"),
+        CheckConstraint("kind IN ('set', 'clear')", name="ck_hh_method_policy_kind"),
+        CheckConstraint("method IS NULL OR method IN ('A', 'B', 'C', 'D', 'E')", name="ck_hh_method_policy_method"),
+        CheckConstraint("(kind = 'set') = (method IS NOT NULL)", name="ck_hh_method_policy_set"),
+        CheckConstraint("revision >= 1", name="ck_hh_method_policy_revision"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    period_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    method: Mapped[Optional[str]] = mapped_column(String(1), nullable=True)
+    # Shares (A, D) in basis points and fixed amounts (E) in pence, by participant id.
+    params: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    personal_in_basis: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 

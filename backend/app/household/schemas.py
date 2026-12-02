@@ -219,6 +219,53 @@ class MethodPolicySet(BaseModel):
     note: Optional[str] = Field(default=None, max_length=2000)
 
 
+class PlanApprove(BaseModel):
+    """Approve the calculation the user saw: `inputs_hash` is the hash shown with it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    inputs_hash: str = Field(min_length=64, max_length=64)
+    funds_pence: int = Field(default=0, ge=0, le=10**13)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class PlanRevise(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class PlanClose(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class ExceptionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    inputs_hash: str = Field(min_length=64, max_length=64)
+    funds_pence: int = Field(default=0, ge=0, le=10**13)
+    code: str = Field(min_length=1, max_length=40)
+    participant_id: Optional[uuid.UUID] = None
+    decision: Literal["accept", "defer", "adjust"]
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class SettlementCreate(BaseModel):
+    """A real transaction linked to what it settles: a transfer into the pool,
+    a personal cost the pool paid, a household bill, or a reimbursement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    transaction_id: uuid.UUID
+    kind: Literal["transfer", "pool_paid_personal", "commitment", "reimbursement"]
+    participant_id: Optional[uuid.UUID] = None
+    commitment_id: Optional[uuid.UUID] = None
+    amount_pence: int = Field(gt=0, le=10**13)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
 class ReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

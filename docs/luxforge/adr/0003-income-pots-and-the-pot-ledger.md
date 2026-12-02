@@ -60,7 +60,7 @@ section 5).
   - household cash is the current Securo balance of accounts the household owns
     (`hh_ownership`) or links to a pot, other than cards and loans;
   - card liability is what each household card owes;
-  - "Reserved" is 0 until the planner (Wave 6) supplies it.
+  - "Reserved" is 0 until the planner (Wave 6) supplies it. Done in Wave 6: see L0005.
 - **No pot user interface yet.** The proposal allows the pot screens to follow the
   functionality; they come with the dashboard work (Wave 8).
 

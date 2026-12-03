@@ -753,4 +753,127 @@ class HouseholdExceptionResolution(_Row, HouseholdBase):
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
+# --- Wave 7: debt and interest (hh_0007) -------------------------------------------------
+
+class HouseholdDebt(_Row, _Labels, HouseholdBase):
+    """A card or loan the household tracks, optionally linked to its Securo account."""
+
+    __tablename__ = "hh_debt"
+    __table_args__ = (
+        _ws_unique("hh_debt"),
+        _composite("hh_debt", "participant_id", "hh_participant"),
+        CheckConstraint("kind IN ('card', 'loan')", name="ck_hh_debt_kind"),
+        CheckConstraint("length(btrim(name)) > 0", name="ck_hh_debt_name"),
+        CheckConstraint("row_version >= 1", name="ck_hh_debt_row_version"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    account_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Account.__table__.c.id, ondelete="SET NULL"), nullable=True
+    )
+    participant_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+
+class HouseholdDebtTermsVersion(_Row, HouseholdBase):
+    """Effective-dated interest terms (7.4). Append-only."""
+
+    __tablename__ = "hh_debt_terms_version"
+    __table_args__ = (
+        _ws_unique("hh_debt_terms_version"),
+        UniqueConstraint("debt_id", "effective_from", "revision", name="uq_hh_debt_terms_version_rev"),
+        _composite("hh_debt_terms_version", "debt_id", "hh_debt", "CASCADE"),
+        CheckConstraint("revision >= 1", name="ck_hh_debt_terms_version_revision"),
+        CheckConstraint(_VERSION_KINDS, name="ck_hh_debt_terms_version_kind"),
+        CheckConstraint("accrual IN ('daily_365', 'daily_actual', 'daily_working', 'daily_effective', "
+                        "'monthly_effective', 'monthly_nominal')", name="ck_hh_debt_terms_version_accrual"),
+        CheckConstraint("posting IN ('statement', 'daily')", name="ck_hh_debt_terms_version_posting"),
+        CheckConstraint("balance_basis IN ('end_of_day', 'average_daily')",
+                        name="ck_hh_debt_terms_version_balance_basis"),
+        CheckConstraint("rounding IN ('statement', 'daily')", name="ck_hh_debt_terms_version_rounding"),
+        CheckConstraint("annual_fee_pence >= 0", name="ck_hh_debt_terms_version_annual_fee"),
+        CheckConstraint("annual_fee_month IS NULL OR annual_fee_month BETWEEN 1 AND 12",
+                        name="ck_hh_debt_terms_version_fee_month"),
+        CheckConstraint("payment_day BETWEEN 1 AND 31", name="ck_hh_debt_terms_version_payment_day"),
+        CheckConstraint("loan_payment_pence IS NULL OR loan_payment_pence > 0",
+                        name="ck_hh_debt_terms_version_loan_payment"),
+        CheckConstraint("loan_term_months IS NULL OR loan_term_months > 0", name="ck_hh_debt_terms_version_loan_term"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    debt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    accrual: Mapped[str] = mapped_column(String(20), nullable=False)
+    posting: Mapped[str] = mapped_column(String(10), nullable=False)
+    balance_basis: Mapped[str] = mapped_column(String(20), nullable=False)
+    rounding: Mapped[str] = mapped_column(String(10), nullable=False)
+    rates: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    minimum_rule: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    annual_fee_pence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    annual_fee_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    fees_bear_interest: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    interest_free: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    payment_day: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("25"))
+    loan_payment_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    loan_term_months: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class HouseholdDebtBucket(_Row, HouseholdBase):
+    """An opening balance for one balance type, from a statement. Only archived_at
+    and row_version change (8.4); new figures come with a new statement."""
+
+    __tablename__ = "hh_debt_bucket"
+    __table_args__ = (
+        _ws_unique("hh_debt_bucket"),
+        _composite("hh_debt_bucket", "debt_id", "hh_debt", "CASCADE"),
+        CheckConstraint("kind IN ('purchase', 'balance_transfer', 'cash', 'promo')", name="ck_hh_debt_bucket_kind"),
+        CheckConstraint("opening_pence >= 0", name="ck_hh_debt_bucket_opening"),
+        CheckConstraint("row_version >= 1", name="ck_hh_debt_bucket_row_version"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    debt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    opening_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    opened_on: Mapped[date] = mapped_column(Date, nullable=False)
+    archived_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+
+
+class HouseholdDebtStatement(_Row, HouseholdBase):
+    """What the lender actually charged (7.5: "Charged"). Append-only; the highest
+    revision for a statement date wins, `clear` undoes."""
+
+    __tablename__ = "hh_debt_statement"
+    __table_args__ = (
+        _ws_unique("hh_debt_statement"),
+        UniqueConstraint("debt_id", "statement_date", "revision", name="uq_hh_debt_statement_rev"),
+        _composite("hh_debt_statement", "debt_id", "hh_debt", "CASCADE"),
+        CheckConstraint("kind IN ('statement', 'clear')", name="ck_hh_debt_statement_kind"),
+        CheckConstraint("(kind = 'statement') = (balance_pence IS NOT NULL)", name="ck_hh_debt_statement_balance"),
+        CheckConstraint("interest_charged_pence IS NULL OR interest_charged_pence >= 0",
+                        name="ck_hh_debt_statement_interest"),
+        CheckConstraint("minimum_due_pence IS NULL OR minimum_due_pence >= 0", name="ck_hh_debt_statement_minimum"),
+        CheckConstraint("revision >= 1", name="ck_hh_debt_statement_revision"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    debt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    statement_date: Mapped[date] = mapped_column(Date, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    balance_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    interest_charged_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    minimum_due_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    payment_due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    transaction_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Transaction.__table__.c.id, ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
 HOUSEHOLD_TABLES = tuple(sorted(HouseholdBase.metadata.tables))

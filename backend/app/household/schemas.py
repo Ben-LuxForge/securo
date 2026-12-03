@@ -266,6 +266,97 @@ class SettlementCreate(BaseModel):
     note: Optional[str] = Field(default=None, max_length=2000)
 
 
+_RATE = r"^\d{1,3}(\.\d{1,4})?$"
+BucketKind = Literal["purchase", "balance_transfer", "cash", "promo"]
+
+
+class BucketRate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rate: str = Field(pattern=_RATE)                       # annual %, the contractual rate (not the APR)
+    promo_end: Optional[date] = None
+    post_promo_rate: Optional[str] = Field(default=None, pattern=_RATE)
+
+
+class MinimumRuleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["percent", "interest_fees_percent", "highest_of", "interest_fees_annual_share"] = \
+        "interest_fees_percent"
+    percent: str = Field(default="1", pattern=_RATE)
+    percent_b: str = Field(default="0", pattern=_RATE)
+    floor_pence: int = Field(default=500, ge=0, le=10**9)
+
+
+class DebtTermsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    effective_from: date
+    kind: Literal["start", "change", "stop"] = "change"
+    accrual: Literal["daily_365", "daily_actual", "daily_working", "daily_effective", "monthly_effective",
+                     "monthly_nominal"] = "daily_365"
+    posting: Literal["statement", "daily"] = "statement"
+    balance_basis: Literal["end_of_day", "average_daily"] = "end_of_day"
+    rounding: Literal["statement", "daily"] = "statement"
+    rates: dict[BucketKind, BucketRate]
+    minimum_rule: MinimumRuleBody = Field(default_factory=MinimumRuleBody)
+    annual_fee_pence: int = Field(default=0, ge=0, le=10**9)
+    annual_fee_month: Optional[int] = Field(default=None, ge=1, le=12)
+    fees_bear_interest: bool = False
+    interest_free: bool = True
+    payment_day: int = Field(default=25, ge=1, le=31)
+    loan_payment_pence: Optional[int] = Field(default=None, gt=0, le=10**13)
+    loan_term_months: Optional[int] = Field(default=None, gt=0, le=600)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class BucketOpening(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: BucketKind
+    balance_pence: int = Field(ge=0, le=10**13)
+
+
+class DebtCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    kind: Literal["card", "loan"] = "card"
+    account_id: Optional[uuid.UUID] = None
+    participant_id: Optional[uuid.UUID] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    terms: DebtTermsBody
+    opened_on: date                                       # the statement the opening balances come from
+    buckets: list[BucketOpening] = Field(min_length=1, max_length=8)
+
+
+class DebtUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row_version: int = Field(ge=1)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    sort_order: Optional[int] = None
+    archived: Optional[bool] = None
+    account_id: Optional[uuid.UUID] = None
+
+
+class DebtStatementCreate(BaseModel):
+    """What the lender charged. `buckets`, when given, become the new opening balances."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    statement_date: date
+    kind: Literal["statement", "clear"] = "statement"
+    balance_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    interest_charged_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    minimum_due_pence: Optional[int] = Field(default=None, ge=0, le=10**13)
+    payment_due_date: Optional[date] = None
+    transaction_id: Optional[uuid.UUID] = None
+    buckets: Optional[list[BucketOpening]] = Field(default=None, max_length=8)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
 class ReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

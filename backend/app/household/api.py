@@ -19,9 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
-from app.household import commitments, contribution, money, planner, services
+from app.household import commitments, contribution, debts, money, planner, services
 from app.household.errors import hh_error
 from app.household.schemas import (
+    DebtCreate,
+    DebtStatementCreate,
+    DebtTermsBody,
+    DebtUpdate,
     DeductionVersionCreate,
     EntryReversal,
     IncomeActualCreate,
@@ -610,3 +614,82 @@ async def reverse_settlement(
     meta = _meta(request, ctx, idempotency_key)
     return await _write(request, session, meta, body.model_dump(mode="json"),
                         lambda: planner.reverse_settlement(session, meta, settlement_id, body.note))
+
+
+# --- debt and interest (Wave 7) ----------------------------------------------------------
+
+@router.get("/debts")
+async def list_debts(
+    include_archived: bool = Query(default=False),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    return await debts.list_debts(session, ctx.id, include_archived)
+
+
+@router.post("/debts", status_code=201)
+async def create_debt(
+    body: DebtCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """A card or loan with its first terms and its opening balances from a statement."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: debts.create_debt(session, meta, body))
+
+
+@router.get("/debts/{debt_id}")
+async def get_debt(
+    debt_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    return await debts.get_debt(session, ctx.id, debt_id)
+
+
+@router.patch("/debts/{debt_id}")
+async def update_debt(
+    debt_id: uuid.UUID, body: DebtUpdate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: debts.update_debt(session, meta, debt_id, body))
+
+
+@router.post("/debts/{debt_id}/terms", status_code=201)
+async def add_debt_terms(
+    debt_id: uuid.UUID, body: DebtTermsBody, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """New interest terms from a date (append-only; a correction is a higher revision)."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: debts.add_terms(session, meta, debt_id, body))
+
+
+@router.post("/debts/{debt_id}/statements", status_code=201)
+async def add_debt_statement(
+    debt_id: uuid.UUID, body: DebtStatementCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """What the lender charged, with the calibration of the last cycle against it."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: debts.add_statement(session, meta, debt_id, body))
+
+
+@router.get("/debts/{debt_id}/forecast")
+async def debt_forecast(
+    debt_id: uuid.UUID,
+    payment_pence: Optional[int] = Query(default=None, gt=0, le=10**13),
+    months: int = Query(default=120, ge=1, le=600),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """A labelled estimate, worked out now and never stored."""
+    return await debts.forecast(session, ctx.id, debt_id, payment_pence, months)

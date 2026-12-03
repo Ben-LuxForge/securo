@@ -64,7 +64,8 @@ Read this before starting work; update it as part of each approved commit.
 | 01 (Wave 2) | `phase-01-household-module-foundations` | 0.0.2 | Done; merged into `Dev` | [#1](https://github.com/Ben-LuxForge/securo/pull/1), merge `a78f8cf` |
 | 02 (Wave 3) | `phase-02-household-periods-commitments` | 0.0.3 | Done; merged into `Dev` | [#2](https://github.com/Ben-LuxForge/securo/pull/2), merge `0e67332` |
 | 03 (Wave 4) | `phase-03-household-income-pots` | 0.0.4 | Done; merged into `Dev` | [#3](https://github.com/Ben-LuxForge/securo/pull/3), merge `ece52d4` |
-| 04 (Wave 5) | `phase-04-household-contribution-engine` | 0.0.5 | Committed; pull request open into `Dev` | see log |
+| 04 (Wave 5) | `phase-04-household-contribution-engine` | 0.0.5 | Done; merged into `Dev` | [#4](https://github.com/Ben-LuxForge/securo/pull/4), merge `c8268b1` |
+| 05 (Wave 6) | `phase-05-household-planner-reconciliation` | 0.0.6 | Committed; pull request open into `Dev` | see log |
 
 ## Log
 
@@ -174,4 +175,23 @@ Read this before starting work; update it as part of each approved commit.
   `test_cash_flow_yearly_recurring`. Throwaway database and network removed.
 - 2026-12-01 21:27 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
   Wave 5, pushing `phase-04-household-contribution-engine` and opening a pull request into `Dev`.
+  Merging still needs his word.
+- 2026-12-01 21:30 UTC: pull request #4 (https://github.com/Ben-LuxForge/securo/pull/4) opened into `Dev`.
+- 2026-12-02 19:19 UTC, Ben in the Luxhome project thread: "merge 4". Pull request #4 merged into `Dev` at
+  19:20 UTC as merge commit `c8268b1655a73c3f2dd1016bdde156743ed320f2`. Wave 5 (phase 04, version 0.0.5)
+  is done.
+- 2026-12-02 19:23 UTC, Ben in the Luxhome project thread: "keep yourself as showing busy until you need
+  input - not idle". Working note for agents; no change to scope.
+- 2026-12-02 19:25 to 20:11 UTC: Wave 6 built on `phase-05-household-planner-reconciliation`. Checks on
+  Kemel, PostgreSQL 16 (pgvector), run as a non-root user:
+  - household suite: 135 passed (11 planner tests);
+  - ruff and ty: clean;
+  - upstream backend, module off: 10169 passed, 2 failed (the known bank-sync baseline), 3 skipped;
+  - upstream backend, module on: 10199 passed, the same 2 failed, 3 skipped (30 write-gate cases
+    for the household routes);
+  - frontend: 2471 passed; eslint clean; the build succeeds.
+  `test_cash_flow_yearly_recurring` passed today (it fails only on 1 December). Throwaway database
+  and network removed.
+- 2026-12-02 22:31 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  Wave 6, pushing `phase-05-household-planner-reconciliation` and opening a pull request into `Dev`.
   Merging still needs his word.

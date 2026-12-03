@@ -22,6 +22,7 @@ from fractions import Fraction
 from typing import Optional, Sequence
 
 METHODS = ("A", "B", "C", "D", "E")
+VERSION = "1"  # stored with every plan revision; bump when a rule changes the figures
 BLOCKS, WARNING, INFO = "blocks", "warning", "info"
 
 

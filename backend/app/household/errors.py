@@ -21,6 +21,7 @@ def from_database(error: Exception) -> Optional[HTTPException]:
         ("HH_WORKSPACE_IMMUTABLE", 422),
         ("HH_APPEND_ONLY", 409),
         ("HH_OVER_CLAIMED", 409),
+        ("HH_PERIOD_STATUS", 409),
     ):
         if code in text:
             return hh_error(status, code, text.split(code, 1)[1].lstrip(": ").splitlines()[0])

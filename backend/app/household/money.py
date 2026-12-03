@@ -550,6 +550,7 @@ async def money_state(session: AsyncSession, workspace_id: uuid.UUID) -> dict[st
     Household cash is the current balance of the accounts the household owns
     (hh_ownership) or that a pot is linked to, other than cards and loans;
     card liability is what each household card owes."""
+    from app.household.planner import reserved_pence
     from app.services.account_service import get_accounts
 
     owned = set((await session.scalars(select(HouseholdOwnership.account_id).where(
@@ -568,11 +569,13 @@ async def money_state(session: AsyncSession, workspace_id: uuid.UUID) -> dict[st
                 liabilities[str(acc_id)] = -balance
         elif acc["type"] != "loan" and (acc_id in owned or acc_id in linked):
             cash += balance
-    state = ledger.money_state(_as_ledger(rows), ledger.Money(actual_cash=cash, card_liability=liabilities))
+    reserved = await reserved_pence(session, workspace_id, this_month())
+    state = ledger.money_state(_as_ledger(rows), ledger.Money(actual_cash=cash, card_liability=liabilities,
+                                                              reserved=reserved))
     pots = {str(p.id): p.name for p in (await session.scalars(select(HouseholdPot).where(
         HouseholdPot.workspace_id == workspace_id))).all()}
     return {
-        "actual_cash_pence": cash, "card_liability_pence": liabilities, "reserved_pence": 0,
+        "actual_cash_pence": cash, "card_liability_pence": liabilities, "reserved_pence": reserved,
         "total_backing_pence": state.total_backing, "total_available_pence": state.total_available,
         "total_committed_pence": state.total_committed, "unallocated_pence": state.unallocated,
         "pots": [{"id": pid, "name": pots.get(pid), "available_pence": s.available, "backing_pence": s.backing,

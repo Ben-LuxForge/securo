@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
-from app.household import commitments, contribution, money, services
+from app.household import commitments, contribution, money, planner, services
 from app.household.errors import hh_error
 from app.household.schemas import (
     DeductionVersionCreate,
@@ -28,7 +28,12 @@ from app.household.schemas import (
     IncomeSourceCreate,
     IncomeSourceUpdate,
     IncomeVersionCreate,
+    ExceptionDecision,
     MethodPolicySet,
+    PlanApprove,
+    PlanClose,
+    PlanRevise,
+    SettlementCreate,
     PotCreate,
     PotEntryCreate,
     PotTargetCreate,
@@ -521,3 +526,87 @@ async def set_month_method(
     meta = _meta(request, ctx, idempotency_key)
     return await _write(request, session, meta, {"month": month, **body.model_dump(mode="json")},
                         lambda: contribution.set_method_policy(session, meta, month, body))
+
+
+# --- the planner (Wave 6) --------------------------------------------------------------
+
+@router.get("/plan/{month}")
+async def get_plan(
+    month: str,
+    funds_pence: Optional[int] = Query(default=None, ge=0, le=10**13),
+    ctx: WorkspaceContext = Depends(household_reader),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The month's five views: agreed, current, actual, outstanding and variance."""
+    return await planner.plan_view(session, ctx.id, commitments.parse_month(month), funds_pence)
+
+
+@router.post("/plan/{month}/approve", status_code=201)
+async def approve_plan(
+    month: str, body: PlanApprove, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Approve the calculation the user saw; 409 if someone approved first or the figures changed."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, {"month": month, **body.model_dump(mode="json")},
+                        lambda: planner.approve(session, meta, month, body))
+
+
+@router.post("/plan/{month}/revise")
+async def revise_plan(
+    month: str, body: PlanRevise, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Reopen an approved month for changes; the agreed plan is kept."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, {"month": month, **body.model_dump(mode="json")},
+                        lambda: planner.revise(session, meta, month, body))
+
+
+@router.post("/plan/{month}/close")
+async def close_plan(
+    month: str, body: PlanClose, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Close the month on actual figures and carry each person's difference forward."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, {"month": month, **body.model_dump(mode="json")},
+                        lambda: planner.close(session, meta, month, body))
+
+
+@router.post("/plan/{month}/decisions", status_code=201)
+async def decide_exception(
+    month: str, body: ExceptionDecision, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Accept, defer or adjust one exception on the current calculation."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, {"month": month, **body.model_dump(mode="json")},
+                        lambda: planner.resolve_exception(session, meta, month, body))
+
+
+@router.post("/plan/{month}/settlements", status_code=201)
+async def add_settlement(
+    month: str, body: SettlementCreate, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """Link a real transaction to what it settles this month."""
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, {"month": month, **body.model_dump(mode="json")},
+                        lambda: planner.add_settlement(session, meta, month, body))
+
+
+@router.post("/settlements/{settlement_id}/reverse", status_code=201)
+async def reverse_settlement(
+    settlement_id: uuid.UUID, body: EntryReversal, request: Request,
+    ctx: WorkspaceContext = Depends(household_writer), session: AsyncSession = Depends(get_async_session),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    meta = _meta(request, ctx, idempotency_key)
+    return await _write(request, session, meta, body.model_dump(mode="json"),
+                        lambda: planner.reverse_settlement(session, meta, settlement_id, body.note))

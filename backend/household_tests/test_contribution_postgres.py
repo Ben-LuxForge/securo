@@ -178,8 +178,9 @@ async def test_payroll_actual_pots_and_pot_funded_spending(api, on):
     inputs = {x["name"]: x for x in calc["inputs"]["people"]}
     assert (inputs["A"]["basis_pence"], inputs["A"]["direct_pence"], inputs["A"]["payroll_pence"]) == (300000, 41000, 41000)
     assert calc["inputs"]["payroll_variances"][0]["variance_pence"] == 1000
-    # H: £3,000 plus the £100 pot allocation; the pot-funded bill is paid from the pot.
-    assert calc["inputs"]["household_requirement_pence"] == 310000
+    # H: £3,010 (the car costs what payroll took, V5) plus the £100 pot allocation;
+    # the pot-funded bill is paid from the pot.
+    assert calc["inputs"]["household_requirement_pence"] == 311000
     names = [line["name"] for line in calc["inputs"]["lines"]]
     assert "Holidays" in names and "Insurance from pot" not in names
     assert all(calc["result"]["checks"].values())

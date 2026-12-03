@@ -657,7 +657,7 @@ async def add_override(session: AsyncSession, meta: WriteMeta, commitment_id: uu
     commitment = await _commitment_for_update(session, meta.ctx.id, commitment_id)
     month = parse_month(body.month)
     period, _ = await _open_period(session, meta, month)
-    if period.status != "draft":
+    if period.status not in ("draft", "revised"):
         raise hh_error(409, "HH_PERIOD_LOCKED", "This month is approved; change it through a revision.")
     if body.kind == "amount" and body.amount_pence is None:
         raise hh_error(422, "HH_OVERRIDE", "An amount override needs amount_pence.")

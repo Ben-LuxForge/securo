@@ -617,4 +617,140 @@ class HouseholdMethodPolicy(_Row, HouseholdBase):
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
+# --- Wave 6: the planner (hh_0006) ------------------------------------------------------
+
+class HouseholdPlanRevision(_Row, HouseholdBase):
+    """A frozen calculation of one month: the first approval (`agreed`), each
+    later approval (`revised`) and the close (`closing`). Append-only."""
+
+    __tablename__ = "hh_plan_revision"
+    __table_args__ = (
+        _ws_unique("hh_plan_revision"),
+        UniqueConstraint("period_id", "revision", name="uq_hh_plan_revision_rev"),
+        _composite("hh_plan_revision", "period_id", "hh_period", "CASCADE"),
+        CheckConstraint("kind IN ('agreed', 'revised', 'closing')", name="ck_hh_plan_revision_kind"),
+        CheckConstraint("revision >= 1", name="ck_hh_plan_revision_revision"),
+        CheckConstraint("funds_pence >= 0", name="ck_hh_plan_revision_funds"),
+        Index("uq_hh_plan_revision_agreed", "period_id", unique=True, postgresql_where=text("kind = 'agreed'")),
+        Index("uq_hh_plan_revision_closing", "period_id", unique=True, postgresql_where=text("kind = 'closing'")),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    period_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    inputs_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    engine_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    method: Mapped[str] = mapped_column(String(1), nullable=False)
+    funds_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    household_requirement_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    target_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    pool_requirement_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    difference_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # The whole calculation as shown when it was frozen (inputs, lines behind H, result).
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class HouseholdPlanLine(_Row, HouseholdBase):
+    """One person's figures in a plan revision. Append-only."""
+
+    __tablename__ = "hh_plan_line"
+    __table_args__ = (
+        _ws_unique("hh_plan_line"),
+        UniqueConstraint("plan_revision_id", "participant_id", name="uq_hh_plan_line_person"),
+        _composite("hh_plan_line", "plan_revision_id", "hh_plan_revision", "CASCADE"),
+        _composite("hh_plan_line", "participant_id", "hh_participant"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    plan_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    participant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    basis_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    responsibility_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    direct_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    transferred_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    pool_paid_personal_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    carry_forward_in_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    remaining_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    carry_forward_out_pence: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+
+
+class HouseholdSettlement(_Row, HouseholdBase):
+    """A real Securo transaction linked to what it settles. Append-only; a
+    correction is a reversal (opposite amount, pointing at the original).
+    One transaction settles one target at most once at a time: the service
+    checks it under the transaction's claim lock (L0005)."""
+
+    __tablename__ = "hh_settlement"
+    __table_args__ = (
+        _ws_unique("hh_settlement"),
+        _composite("hh_settlement", "period_id", "hh_period", "CASCADE"),
+        _composite("hh_settlement", "participant_id", "hh_participant"),
+        _composite("hh_settlement", "commitment_id", "hh_commitment"),
+        _composite("hh_settlement", "reverses_settlement_id", "hh_settlement", "CASCADE"),
+        UniqueConstraint("reverses_settlement_id", name="uq_hh_settlement_reverses"),
+        CheckConstraint("kind IN ('transfer', 'pool_paid_personal', 'commitment', 'reimbursement')",
+                        name="ck_hh_settlement_kind"),
+        CheckConstraint("amount_pence <> 0", name="ck_hh_settlement_amount"),
+        CheckConstraint("(reverses_settlement_id IS NULL) = (amount_pence > 0)", name="ck_hh_settlement_reversal_sign"),
+        CheckConstraint("(kind = 'commitment') = (commitment_id IS NOT NULL)", name="ck_hh_settlement_commitment"),
+        CheckConstraint("(kind = 'commitment') <> (participant_id IS NOT NULL)", name="ck_hh_settlement_person"),
+        Index("ix_hh_settlement_period", "workspace_id", "period_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    period_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(Transaction.__table__.c.id, ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    participant_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    commitment_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    amount_pence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reverses_settlement_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class HouseholdApproval(_Row, HouseholdBase):
+    """One user's approval of a month in one approval round. Append-only."""
+
+    __tablename__ = "hh_approval"
+    __table_args__ = (
+        _ws_unique("hh_approval"),
+        UniqueConstraint("period_id", "round", "user_id", name="uq_hh_approval_user"),
+        _composite("hh_approval", "period_id", "hh_period", "CASCADE"),
+        CheckConstraint("round >= 1", name="ck_hh_approval_round"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    period_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    round: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(User.__table__.c.id, ondelete="SET NULL"), nullable=True
+    )
+    inputs_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class HouseholdExceptionResolution(_Row, HouseholdBase):
+    """A decision on a flagged exception, for the calculation it was made on. Append-only."""
+
+    __tablename__ = "hh_exception_resolution"
+    __table_args__ = (
+        _ws_unique("hh_exception_resolution"),
+        _composite("hh_exception_resolution", "period_id", "hh_period", "CASCADE"),
+        _composite("hh_exception_resolution", "participant_id", "hh_participant"),
+        CheckConstraint("decision IN ('accept', 'defer', 'adjust')", name="ck_hh_exception_resolution_decision"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _workspace_fk(), nullable=False)
+    period_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    inputs_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    participant_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    decision: Mapped[str] = mapped_column(String(10), nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
 HOUSEHOLD_TABLES = tuple(sorted(HouseholdBase.metadata.tables))

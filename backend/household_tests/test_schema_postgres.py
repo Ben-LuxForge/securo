@@ -38,7 +38,7 @@ async def test_both_chains_are_at_head(hh_engine):
         securo = await conn.scalar(text("SELECT version_num FROM alembic_version"))
         household = await conn.scalar(text("SELECT version_num FROM hh_alembic_version"))
     assert securo == "135"
-    assert household == "hh_0005"
+    assert household == "hh_0006"
 
 
 async def test_every_table_has_row_security_and_a_workspace_policy(hh_engine):

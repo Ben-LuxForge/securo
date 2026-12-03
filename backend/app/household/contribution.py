@@ -17,12 +17,14 @@ Where each input comes from (6.1):
   paid from a pot, plus each pot's planned monthly allocation.
 - X: the person's payroll deductions for household commitments, and household
   commitments they pay directly from their own accounts.
-- K, Q and CF are 0 until the planner records settlements (Wave 6).
+- K, Q: transfers into the pool and personal costs the pool paid, from this
+  month's settlements. CF: what the previous month's close carried forward.
 - F: the funds the caller designates; checked against unallocated cash.
 """
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, Optional
 
@@ -43,10 +45,13 @@ from app.household.models import (
     HouseholdIncomeVersion,
     HouseholdMethodPolicy,
     HouseholdParticipant,
+    HouseholdPlanLine,
+    HouseholdPlanRevision,
     HouseholdPeriod,
     HouseholdPot,
     HouseholdPotTargetVersion,
     HouseholdSettings,
+    HouseholdSettlement,
 )
 from app.household.money import in_force, money_state
 from app.household.services import WriteMeta, record_event
@@ -134,7 +139,9 @@ async def gather(session: AsyncSession, workspace_id: uuid.UUID, month: date,
         HouseholdParticipant.workspace_id == ws, HouseholdParticipant.archived_at.is_(None))
         .order_by(HouseholdParticipant.created_at, HouseholdParticipant.id))).all())
     ids = [str(p.id) for p in participants]
-    figures: dict[str, dict[str, Any]] = {pid: {"basis": None, "excluded": 0, "personal": 0, "direct": 0, "payroll": 0} for pid in ids}
+    figures: dict[str, dict[str, Any]] = {pid: {"basis": None, "excluded": 0, "personal": 0, "direct": 0, "payroll": 0,
+                                                "transferred": 0, "pool_paid_personal": 0, "carry_forward": 0}
+                                          for pid in ids}
 
     # Commitments due this month.
     commitments = list((await session.scalars(select(HouseholdCommitment).where(
@@ -168,7 +175,8 @@ async def gather(session: AsyncSession, workspace_id: uuid.UUID, month: date,
     actuals = _all((r.source_id, r) for r in (await session.scalars(select(HouseholdIncomeActual).where(
         HouseholdIncomeActual.workspace_id == ws, HouseholdIncomeActual.period_id == period_id))).all()
     ) if period_id else {}
-    covered: set[uuid.UUID] = set()
+    # Household commitments paid by payroll, at what payroll takes for them (6.4, V5).
+    covered: dict[uuid.UUID, int] = {}
     variances: list[dict[str, Any]] = []
     for src in sources:
         pid = str(src.participant_id)
@@ -180,13 +188,15 @@ async def gather(session: AsyncSession, workspace_id: uuid.UUID, month: date,
         net = actual.amount_pence if actual else (expected.expected_net_pence if expected else None)
         by_commitment = _all((d.commitment_id, d) for d in deductions.get(src.id, []))
         expected_household = expected_other = 0
+        mine_covered: list[uuid.UUID] = []
         for cid, rows in by_commitment.items():
             row = in_force(rows, month)
             if row is None:
                 continue
             if household(cid):
                 expected_household += int(row.amount_pence)
-                covered.add(cid)
+                covered[cid] = covered.get(cid, 0) + int(row.amount_pence)
+                mine_covered.append(cid)
             else:
                 expected_other += int(row.amount_pence)
         payroll = expected_household
@@ -196,6 +206,8 @@ async def gather(session: AsyncSession, workspace_id: uuid.UUID, month: date,
             if variance:
                 variances.append({"source_id": str(src.id), "participant_id": pid, "variance_pence": variance})
             payroll = max(expected_household + variance, 0)
+            if mine_covered:  # the difference is what the first household deduction really cost
+                covered[mine_covered[0]] = max(covered[mine_covered[0]] + payroll - expected_household, 0)
         f = figures[pid]
         if src.included:
             if net is not None or payroll:
@@ -221,14 +233,15 @@ async def gather(session: AsyncSession, workspace_id: uuid.UUID, month: date,
             continue
         if terms.funding == "pot":
             continue  # paid from the pot's backing (section 5), never from the requirement
-        h += plan.amount_pence
+        amount = covered.get(c.id, plan.amount_pence)
+        h += amount
         paid_by = None
         if c.id in covered:
             paid_by = "payroll"
         elif terms.funding == "direct" and terms.payer_participant_id in figures:
             figures[terms.payer_participant_id]["direct"] += plan.amount_pence
             paid_by = terms.payer_participant_id
-        lines.append({"kind": "commitment", "id": str(c.id), "name": c.name, "amount_pence": plan.amount_pence,
+        lines.append({"kind": "commitment", "id": str(c.id), "name": c.name, "amount_pence": amount,
                       "funding": terms.funding, "paid_directly_by": paid_by})
     pots = list((await session.scalars(select(HouseholdPot).where(
         HouseholdPot.workspace_id == ws, HouseholdPot.archived_at.is_(None))
@@ -242,15 +255,44 @@ async def gather(session: AsyncSession, workspace_id: uuid.UUID, month: date,
             lines.append({"kind": "pot_allocation", "id": str(pot.id), "name": pot.name,
                           "amount_pence": int(target.monthly_allocation_pence), "funding": "pool",
                           "paid_directly_by": None})
+
+    # Settlements recorded for this month (K, Q) and last month's carry-forward (CF).
+    if period_id is not None:
+        for row in (await session.scalars(select(HouseholdSettlement).where(
+                HouseholdSettlement.workspace_id == ws, HouseholdSettlement.period_id == period_id,
+                HouseholdSettlement.kind.in_(("transfer", "pool_paid_personal"))))).all():
+            pid = str(row.participant_id)
+            if pid in figures:
+                key = "transferred" if row.kind == "transfer" else "pool_paid_personal"
+                figures[pid][key] += int(row.amount_pence)
+    previous = await session.scalar(select(HouseholdPlanRevision).join(
+        HouseholdPeriod, (HouseholdPeriod.id == HouseholdPlanRevision.period_id)
+        & (HouseholdPeriod.workspace_id == HouseholdPlanRevision.workspace_id))
+        .where(HouseholdPlanRevision.workspace_id == ws, HouseholdPlanRevision.kind == "closing",
+               HouseholdPeriod.month == schedule.add_months(month, -1)))
+    if previous is not None:
+        for line in (await session.scalars(select(HouseholdPlanLine).where(
+                HouseholdPlanLine.workspace_id == ws, HouseholdPlanLine.plan_revision_id == previous.id))).all():
+            pid = str(line.participant_id)
+            if pid in figures and line.carry_forward_out_pence:
+                figures[pid]["carry_forward"] += int(line.carry_forward_out_pence)
     return {"participants": participants, "ids": ids, "figures": figures, "h": h, "lines": lines,
             "payroll_variances": variances}
 
 
 # --- the calculation ------------------------------------------------------------------
 
-async def calculate_month(session: AsyncSession, workspace_id: uuid.UUID, month_value: str, funds_pence: int
-                          ) -> dict[str, Any]:
-    month = parse_month(month_value)
+@dataclass(frozen=True)
+class Computed:
+    period: Optional[HouseholdPeriod]
+    policy: engine.Policy
+    inputs: engine.Inputs
+    result: engine.Result
+    view: dict[str, Any]  # the JSON answer: month, period, policy, inputs, result
+
+
+async def compute(session: AsyncSession, workspace_id: uuid.UUID, month: date, funds_pence: int,
+                  check_unallocated: bool = True) -> Computed:
     period = await session.scalar(select(HouseholdPeriod).where(
         HouseholdPeriod.workspace_id == workspace_id, HouseholdPeriod.month == month))
     period_id = period.id if period else None
@@ -259,9 +301,11 @@ async def calculate_month(session: AsyncSession, workspace_id: uuid.UUID, month_
     if not ids:
         raise hh_error(422, "HH_NO_CONTRIBUTORS", "Add the people who contribute first.")
     policy, source = await policy_for(session, workspace_id, period_id, ids)
-    unallocated = (await money_state(session, workspace_id))["unallocated_pence"]
+    unallocated = (await money_state(session, workspace_id))["unallocated_pence"] if check_unallocated else None
     people = tuple(engine.Person(id=pid, basis=f["basis"], excluded=f["excluded"], personal=f["personal"],
-                                 direct=f["direct"], payroll=f["payroll"]) for pid, f in figures.items())
+                                 direct=f["direct"], transferred=f["transferred"],
+                                 pool_paid_personal=f["pool_paid_personal"], carry_forward=f["carry_forward"],
+                                 payroll=f["payroll"]) for pid, f in figures.items())
     inputs = engine.Inputs(people, data["h"], funds=funds_pence, unallocated=unallocated, policy=policy)
     try:
         result = engine.calculate(inputs)
@@ -271,7 +315,7 @@ async def calculate_month(session: AsyncSession, workspace_id: uuid.UUID, month_
     out = engine.as_dict(result)
     for person in out["people"]:
         person["name"] = names.get(person["id"])
-    return {
+    view = {
         "month": month_text(month),
         "period": None if period is None else {"id": str(period.id), "status": period.status},
         "policy": {"method": policy.method, "source": source, "shares": policy.shares, "fixed": policy.fixed,
@@ -281,12 +325,20 @@ async def calculate_month(session: AsyncSession, workspace_id: uuid.UUID, month_
             "unallocated_pence": unallocated,
             "people": [{"id": pid, "name": names.get(pid), "basis_pence": f["basis"], "excluded_pence": f["excluded"],
                         "personal_pence": f["personal"], "direct_pence": f["direct"], "payroll_pence": f["payroll"],
-                        "transferred_pence": 0, "pool_paid_personal_pence": 0, "carry_forward_pence": 0}
+                        "transferred_pence": f["transferred"], "pool_paid_personal_pence": f["pool_paid_personal"],
+                        "carry_forward_pence": f["carry_forward"]}
                        for pid, f in figures.items()],
             "payroll_variances": data["payroll_variances"],
         },
         "result": out,
     }
+    return Computed(period, policy, inputs, result, view)
+
+
+async def calculate_month(session: AsyncSession, workspace_id: uuid.UUID, month_value: str, funds_pence: int
+                          ) -> dict[str, Any]:
+    return (await compute(session, workspace_id, parse_month(month_value), funds_pence)).view
+
 
 
 # --- a month's own method -------------------------------------------------------------
@@ -304,7 +356,7 @@ async def set_method_policy(session: AsyncSession, meta: WriteMeta, month_value:
         raise hh_error(422, "HH_POLICY", "Name the method for this month, or clear it.")
     period, _ = await _open_period(session, meta, month)
     period = await session.scalar(select(HouseholdPeriod).where(HouseholdPeriod.id == period.id).with_for_update())
-    if period is None or period.status != "draft":
+    if period is None or period.status not in ("draft", "revised"):
         raise hh_error(409, "HH_PERIOD_LOCKED", "This month is approved; change it through a revision.")
     data = await gather(session, meta.ctx.id, month, period.id)
     if body.kind == "set":

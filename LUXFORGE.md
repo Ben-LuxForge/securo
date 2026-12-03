@@ -51,10 +51,10 @@ LuxForge's household planning lives in its own package and is off unless switche
 
 | Where | What |
 | --- | --- |
-| `backend/app/household/` | Models, services, API (`/api/household`), schedule, pot-ledger and contribution-engine rules (pure), migrate wrapper, row-security grants |
+| `backend/app/household/` | Models, services, API (`/api/household`), schedule, pot-ledger and contribution-engine rules (pure), the month planner, migrate wrapper, row-security grants |
 | `ops/backup/` | The Securo nightly backup: dump, pull, prune and restore test, as installed on the hosts |
 | `frontend/src/household/` | Commitments page, household nav and route guard, API client, English strings, tests |
-| `backend/household_migrations/`, `backend/household_alembic.ini` | The household migration chain (`hh_alembic_version`; `hh_0001` foundations, `hh_0002` periods and commitments, `hh_0003`–`hh_0004` income, pots and the pot ledger, `hh_0005` method policy per month) |
+| `backend/household_migrations/`, `backend/household_alembic.ini` | The household migration chain (`hh_alembic_version`; `hh_0001` foundations, `hh_0002` periods and commitments, `hh_0003`–`hh_0004` income, pots and the pot ledger, `hh_0005` method policy per month, `hh_0006` the planner) |
 | `backend/household_tests/` | Household tests, outside Securo's `tests/` |
 | `backend/scripts/check_household_migration_chain.py` | The chain checker |
 | `docs/luxforge/adr/` | LuxForge decision records (L0001 onwards) |

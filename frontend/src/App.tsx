@@ -37,6 +37,9 @@ const CollectionsPage = lazy(() => import('@/pages/collections'))
 const BudgetsPage = lazy(() => import('@/pages/budgets'))
 const RecurringPage = lazy(() => import('@/pages/recurring'))
 const HouseholdCommitmentsPage = lazy(() => import('@/household/pages/commitments'))
+const HouseholdMonthPage = lazy(() => import('@/household/pages/month'))
+const HouseholdMoneyPage = lazy(() => import('@/household/pages/money'))
+const HouseholdSettingsPage = lazy(() => import('@/household/pages/settings'))
 const GoalsPage = lazy(() => import('@/pages/goals'))
 const AssetsPage = lazy(() => import('@/pages/assets'))
 const ReportsPage = lazy(() => import('@/pages/reports'))
@@ -140,7 +143,10 @@ function App() {
                   <Route path="/goals" element={<ModuleRoute module="goals"><GoalsPage /></ModuleRoute>} />
                   {/* LuxForge fork, household hook 10: /recurring is the Commitments page when the household module is on. */}
                   <Route path="/recurring" element={<ModuleRoute module="recurring"><RecurringOrCommitments><RecurringPage /></RecurringOrCommitments></ModuleRoute>} />
+                  <Route path="/household" element={<HouseholdRoute><HouseholdMonthPage /></HouseholdRoute>} />
                   <Route path="/household/commitments" element={<HouseholdRoute><HouseholdCommitmentsPage /></HouseholdRoute>} />
+                  <Route path="/household/money" element={<HouseholdRoute><HouseholdMoneyPage /></HouseholdRoute>} />
+                  <Route path="/household/settings" element={<HouseholdRoute><HouseholdSettingsPage /></HouseholdRoute>} />
                   <Route path="/assets" element={<ModuleRoute module="assets"><AssetsPage /></ModuleRoute>} />
                   {/* Kept so links minted before the importers were merged keep working. */}
                   <Route path="/assets/import" element={<Navigate to="/import?tab=investments" replace />} />

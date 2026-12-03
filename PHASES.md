@@ -66,7 +66,8 @@ Read this before starting work; update it as part of each approved commit.
 | 03 (Wave 4) | `phase-03-household-income-pots` | 0.0.4 | Done; merged into `Dev` | [#3](https://github.com/Ben-LuxForge/securo/pull/3), merge `ece52d4` |
 | 04 (Wave 5) | `phase-04-household-contribution-engine` | 0.0.5 | Done; merged into `Dev` | [#4](https://github.com/Ben-LuxForge/securo/pull/4), merge `c8268b1` |
 | 05 (Wave 6) | `phase-05-household-planner-reconciliation` | 0.0.6 | Done; merged into `Dev` | [#5](https://github.com/Ben-LuxForge/securo/pull/5), merge `a58fd68` |
-| 06 (Wave 7) | `phase-06-household-debt-interest` | 0.0.7 | Committed; pull request open into `Dev` | see log |
+| 06 (Wave 7) | `phase-06-household-debt-interest` | 0.0.7 | Done; merged into `Dev` | [#6](https://github.com/Ben-LuxForge/securo/pull/6), merge `cf09d60` |
+| 07 (Wave 8) | `phase-07-household-dashboard-ux` | 0.0.8 | Committed; pull request open into `Dev` | see log |
 
 ## Log
 
@@ -211,4 +212,20 @@ Read this before starting work; update it as part of each approved commit.
   Throwaway database and network removed.
 - 2026-12-03 15:24 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
   Wave 7, pushing `phase-06-household-debt-interest` and opening a pull request into `Dev`.
+  Merging still needs his word.
+- 2026-12-03 15:27 UTC: pull request #6 (https://github.com/Ben-LuxForge/securo/pull/6) opened into `Dev`.
+- 2026-12-03 15:36 UTC, Ben in the Luxhome project thread: "merge 6". Pull request #6 merged into `Dev` at
+  15:36 UTC as merge commit `cf09d60a22ead793ac783ae1a53de2e28956c808`. Wave 7 (phase 06, version 0.0.7)
+  is done.
+- 2026-12-03 15:37 to 16:24 UTC: Wave 8 built on `phase-07-household-dashboard-ux`. Checks on Kemel, run as a
+  non-root user:
+  - household suite (PostgreSQL 16, pgvector): 155 passed;
+  - upstream backend, module off: 10169 passed, 2 failed (the known bank-sync baseline), 3 skipped;
+  - upstream backend, module on: 10203 passed, the same 2 failed, 3 skipped;
+  - frontend: 2486 passed (2471 before, 15 new household tests); eslint clean; the build succeeds and
+    contains no browser-check page;
+  - scripted browser check (Playwright 1.52, Chromium, 390 by 844): 24 of 24 checks passed.
+  Throwaway database and network removed.
+- 2026-12-03 21:03 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  Wave 8, pushing `phase-07-household-dashboard-ux` and opening a pull request into `Dev`.
   Merging still needs his word.

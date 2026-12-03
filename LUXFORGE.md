@@ -53,7 +53,8 @@ LuxForge's household planning lives in its own package and is off unless switche
 | --- | --- |
 | `backend/app/household/` | Models, services, API (`/api/household`), schedule, pot-ledger and contribution-engine and interest rules (pure), the month planner, debts, migrate wrapper, row-security grants |
 | `ops/backup/` | The Securo nightly backup: dump, pull, prune and restore test, as installed on the hosts |
-| `frontend/src/household/` | Commitments page, household nav and route guard, API client, English strings, tests |
+| `frontend/src/household/` | The month, money, settings and commitments pages, household nav and route guard, API client, English strings, tests, and a development-only page for the browser check (`e2e/`) |
+| `frontend/scripts/household-browser-check.mjs` | The scripted browser check at 390 pixels (L0007) |
 | `backend/household_migrations/`, `backend/household_alembic.ini` | The household migration chain (`hh_alembic_version`; `hh_0001` foundations, `hh_0002` periods and commitments, `hh_0003`–`hh_0004` income, pots and the pot ledger, `hh_0005` method policy per month, `hh_0006` the planner, `hh_0007` debts and interest) |
 | `backend/household_tests/` | Household tests, outside Securo's `tests/` |
 | `backend/scripts/check_household_migration_chain.py` | The chain checker |
@@ -72,7 +73,7 @@ merging an upstream release:
 | 3 | `backend/app/core/config.py` | `household_enabled` setting |
 | 7 | `docker-compose.yml` | Migrate job and start-up check run `python -m app.household.migrate` |
 | 9 | `frontend/src/components/app-layout.tsx` | Sidebar slot for the household links (shown only when the module is on) |
-| 10 | `frontend/src/App.tsx` | Household routes; `/recurring` redirects to Commitments when the module is on |
+| 10 | `frontend/src/App.tsx` | Household routes (`/household`, `/household/commitments`, `/household/money`, `/household/settings`); `/recurring` redirects to Commitments when the module is on |
 
 Hooks 8 and 16 from the plan are not used: the household module id, nav link and English strings
 live in `frontend/src/household/` so Securo's pinned frontend tests stay unchanged (see L0002).
@@ -85,6 +86,13 @@ python -m app.household.migrate check-heads   # start-up check for both chains
 python -m app.household.cli apply-row-security <role>   # after app.cli apply-row-security, when ROW_SECURITY_ENABLED
 python scripts/check_household_migration_chain.py
 HOUSEHOLD_TEST_URL=postgresql+asyncpg://... uv run pytest household_tests -p no:cacheprovider
+```
+
+The browser check, from `frontend/` with the Vite dev server running on port 5199 and the
+`playwright` package installed:
+
+```sh
+BASE_URL=http://127.0.0.1:5199 node scripts/household-browser-check.mjs household-390.png
 ```
 
 On LuxRail, the pre-deploy command becomes `python -m app.household.migrate upgrade` and the

@@ -66,6 +66,7 @@ def test_household_tables_are_not_on_securo_metadata():
         "hh_income_source", "hh_income_version", "hh_income_actual", "hh_pot", "hh_pot_target_version",
         "hh_txn_claim", "hh_pot_entry", "hh_deduction_version", "hh_method_policy",
         "hh_plan_revision", "hh_plan_line", "hh_settlement", "hh_approval", "hh_exception_resolution",
+        "hh_debt", "hh_debt_terms_version", "hh_debt_bucket", "hh_debt_statement",
     }
 
 

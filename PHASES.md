@@ -65,7 +65,8 @@ Read this before starting work; update it as part of each approved commit.
 | 02 (Wave 3) | `phase-02-household-periods-commitments` | 0.0.3 | Done; merged into `Dev` | [#2](https://github.com/Ben-LuxForge/securo/pull/2), merge `0e67332` |
 | 03 (Wave 4) | `phase-03-household-income-pots` | 0.0.4 | Done; merged into `Dev` | [#3](https://github.com/Ben-LuxForge/securo/pull/3), merge `ece52d4` |
 | 04 (Wave 5) | `phase-04-household-contribution-engine` | 0.0.5 | Done; merged into `Dev` | [#4](https://github.com/Ben-LuxForge/securo/pull/4), merge `c8268b1` |
-| 05 (Wave 6) | `phase-05-household-planner-reconciliation` | 0.0.6 | Committed; pull request open into `Dev` | see log |
+| 05 (Wave 6) | `phase-05-household-planner-reconciliation` | 0.0.6 | Done; merged into `Dev` | [#5](https://github.com/Ben-LuxForge/securo/pull/5), merge `a58fd68` |
+| 06 (Wave 7) | `phase-06-household-debt-interest` | 0.0.7 | Committed; pull request open into `Dev` | see log |
 
 ## Log
 
@@ -194,4 +195,20 @@ Read this before starting work; update it as part of each approved commit.
   and network removed.
 - 2026-12-02 22:31 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
   Wave 6, pushing `phase-05-household-planner-reconciliation` and opening a pull request into `Dev`.
+  Merging still needs his word.
+- 2026-12-02 22:33 UTC: pull request #5 (https://github.com/Ben-LuxForge/securo/pull/5) opened into `Dev`.
+- 2026-12-03 14:32 UTC, Ben in the Luxhome project thread: "merge 5". Pull request #5 merged into `Dev` at
+  14:32 UTC as merge commit `a58fd682fb8033e8453c67c2c0dce6d0f93631e9`. Wave 6 (phase 05, version 0.0.6)
+  is done.
+- 2026-12-03 14:33 to 15:21 UTC: Wave 7 built on `phase-06-household-debt-interest`. Checks on Kemel,
+  PostgreSQL 16 (pgvector), run as a non-root user:
+  - household suite: 155 passed (15 interest rule tests, 6 debt API tests);
+  - ruff and ty: clean;
+  - upstream backend, module off: 10169 passed, 2 failed (the known bank-sync baseline), 3 skipped;
+  - upstream backend, module on: 10203 passed, the same 2 failed, 3 skipped (34 write-gate cases
+    for the household routes);
+  - frontend: 2471 passed; eslint clean; the build succeeds.
+  Throwaway database and network removed.
+- 2026-12-03 15:24 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  Wave 7, pushing `phase-06-household-debt-interest` and opening a pull request into `Dev`.
   Merging still needs his word.

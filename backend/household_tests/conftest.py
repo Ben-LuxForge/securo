@@ -32,14 +32,19 @@ from household_tests.household_helpers import World, _make_side, create_database
 async def hh_db_url():
     """A fresh database with Securo head and household head applied."""
     server = requires_postgres()
-    name = f"hh_test_{uuid.uuid4().hex[:12]}"
+    # HOUSEHOLD_KEEP_DB names a database to leave behind (the restore drill's source).
+    keep = os.environ.get("HOUSEHOLD_KEEP_DB")
+    name = keep or f"hh_test_{uuid.uuid4().hex[:12]}"
+    if keep:
+        await drop_database(server, name)
     url = await create_database(server, name)
     try:
         done = migrate(url, "upgrade")
         assert done.returncode == 0, f"migrate upgrade failed:\n{done.stdout}\n{done.stderr}"
         yield url
     finally:
-        await drop_database(server, name)
+        if not keep:
+            await drop_database(server, name)
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")

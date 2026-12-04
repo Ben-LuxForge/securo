@@ -67,7 +67,8 @@ Read this before starting work; update it as part of each approved commit.
 | 04 (Wave 5) | `phase-04-household-contribution-engine` | 0.0.5 | Done; merged into `Dev` | [#4](https://github.com/Ben-LuxForge/securo/pull/4), merge `c8268b1` |
 | 05 (Wave 6) | `phase-05-household-planner-reconciliation` | 0.0.6 | Done; merged into `Dev` | [#5](https://github.com/Ben-LuxForge/securo/pull/5), merge `a58fd68` |
 | 06 (Wave 7) | `phase-06-household-debt-interest` | 0.0.7 | Done; merged into `Dev` | [#6](https://github.com/Ben-LuxForge/securo/pull/6), merge `cf09d60` |
-| 07 (Wave 8) | `phase-07-household-dashboard-ux` | 0.0.8 | Committed; pull request open into `Dev` | see log |
+| 07 (Wave 8) | `phase-07-household-dashboard-ux` | 0.0.8 | Done; merged into `Dev` | [#7](https://github.com/Ben-LuxForge/securo/pull/7), merge `2c35605` |
+| 08 (Wave 9) | `phase-08-household-readiness-checks` | 0.0.9 | Committed; pull request open into `Dev` | see log |
 
 ## Log
 
@@ -228,4 +229,32 @@ Read this before starting work; update it as part of each approved commit.
   Throwaway database and network removed.
 - 2026-12-03 21:03 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
   Wave 8, pushing `phase-07-household-dashboard-ux` and opening a pull request into `Dev`.
+  Merging still needs his word.
+- 2026-12-03 21:04 UTC: pull request #7 (https://github.com/Ben-LuxForge/securo/pull/7) opened into `Dev`.
+- 2026-12-03 21:05 UTC, Ben in the Luxhome project thread: "merge 7". Pull request #7 merged into `Dev` at
+  21:05 UTC as merge commit `2c356056955a38732e4082c7d93db06e40fb0cfa`. Wave 8 (phase 07, version 0.0.8)
+  is done.
+- 2026-12-03 21:08 UTC: asked Ben whether backup hook 5 (household tables in the in-app per-workspace
+  backup) belongs in Wave 9 or in its own phase straight after; recommended its own phase. Wave 9 carries on
+  without it meanwhile.
+- 2026-12-03 21:06 to 22:18 UTC: Wave 9 built on `phase-08-household-readiness-checks`. Checks on Kemel, run as
+  a non-root user, PostgreSQL 16 (pgvector):
+  - Python 3.14: household suite 218 passed; upstream backend module off 10169 passed, 2 failed (the known
+    bank-sync baseline), 3 skipped; module on 10203 passed, the same 2 failed, 3 skipped;
+  - Python 3.12.12: household suite 218 passed; upstream backend module on 10203 passed, the same 2 failed,
+    3 skipped;
+  - Python 3.13.11: household suite 218 passed; upstream backend module on 10203 passed, the same 2 failed,
+    3 skipped;
+  - ruff and ty clean; frontend 2486 passed, eslint clean, build succeeds; browser check at 390 pixels passed;
+  - integrity: clean data no findings; six seeded faults each caught;
+  - load test: 60 months, 360 timed requests; 95th percentile 0.09 s reading a month, 0.11 s approving,
+    0.07 s closing, 0.04 s recording a settlement; no findings after five years;
+  - restore drill: the load test database (1.0 MB, `pg_dump -Fc`) restored with `pg_restore` into a fresh
+    database; 27 household tables, plan revisions, lines and events identical; the first and last month
+    identical; chain head hh_0007. With one event row deleted from the copy the drill fails, as it should.
+  Throwaway databases and network removed.
+- 2026-12-03 21:06 UTC, Ben in the Luxhome project thread: "own phase". Backup hook 5 is its own phase
+  straight after Wave 9 (next number, its own branch, version and review), not part of Wave 9.
+- 2026-12-04 20:33 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  Wave 9, pushing `phase-08-household-readiness-checks` and opening a pull request into `Dev`.
   Merging still needs his word.

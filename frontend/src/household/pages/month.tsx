@@ -38,7 +38,7 @@ type Step = (typeof STEPS)[number]
 function firstStep(p: Plan | undefined): Step {
   if (!p || !p.period) return 'open'
   if (p.status === 'approved' || p.status === 'closed') return 'record'
-  if (p.exceptions?.some((e) => e.needs_decision)) return 'review'
+  if (p.exceptions?.some((e) => e.needs_decision) || p.integrity?.some((f) => f.severity === 'blocks')) return 'review'
   return 'approve'
 }
 
@@ -149,6 +149,12 @@ export default function MonthPage() {
                     {e.needs_decision && !e.acceptable && <span className="text-xs">{t('month.fixFirst')}</span>}
                   </div>
                 ))}
+                {(p.integrity ?? []).map((f, i) => (
+                  <div key={`${f.code}-${i}`} data-testid="integrity"
+                    className={cn('rounded border p-2 text-sm', f.severity === 'blocks' && 'border-destructive/50 text-destructive')}>
+                    {f.message}
+                  </div>
+                ))}
                 <Link to="/household/commitments" className="text-sm text-primary underline">{t('month.reviewCommitments')}</Link>
               </div>
             )}
@@ -176,7 +182,8 @@ export default function MonthPage() {
               <div className="space-y-2 text-sm">
                 {editable && canWrite && (
                   <Button onClick={() => approve.mutate()}
-                    disabled={approve.isPending || !p.inputs_hash || (p.exceptions ?? []).some((e) => e.needs_decision)}>
+                    disabled={approve.isPending || !p.inputs_hash || (p.exceptions ?? []).some((e) => e.needs_decision)
+                      || (p.integrity ?? []).some((f) => f.severity === 'blocks')}>
                     {t('month.approveMonth')}
                   </Button>
                 )}

@@ -88,6 +88,18 @@ if feature_flag("PLUGINS_ENABLED"):
         "schedule": 60 * 5,
     }
 
+# LuxForge fork, household hook 4 (LUXFORGE.md): the household's two jobs, only
+# with HOUSEHOLD_ENABLED; off, nothing is scheduled and app/household is not imported.
+if settings.household_enabled:
+    celery_app.conf.beat_schedule["household-open-months"] = {
+        "task": "app.household.tasks.open_months",
+        "schedule": 60 * 60,  # idempotent: opens this month once, within the hour of the 1st
+    }
+    celery_app.conf.beat_schedule["household-integrity-nightly"] = {
+        "task": "app.household.tasks.integrity_check",
+        "schedule": 60 * 60 * 24,  # read-only; records its findings as one event per workspace
+    }
+
 celery_app.conf.include = [
     "app.tasks.sync_tasks",
     "app.tasks.recurring_tasks",
@@ -103,3 +115,5 @@ celery_app.conf.include = [
     # AGENTS_ENABLED=false (the task just won't be dispatched).
     "app.agents.tasks.ingest",
 ]
+if settings.household_enabled:
+    celery_app.conf.include.append("app.household.tasks")  # household hook 4

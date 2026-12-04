@@ -25,7 +25,7 @@ from fastapi import status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.household import engine
+from app.household import engine, integrity
 from app.household.commitments import _open_period, month_text, parse_month
 from app.household.contribution import Computed, compute
 from app.household.errors import hh_error
@@ -222,6 +222,7 @@ async def plan_view(session: AsyncSession, workspace_id: uuid.UUID, month: date,
         view["inputs_hash"] = live.result.hash
         view["exceptions"] = _exceptions(live, await _resolutions(session, workspace_id,
                                                                   period.id if period else None))
+        view["integrity"] = integrity.as_json(await integrity.check_workspace(session, workspace_id, deep=False))
         if period is not None:
             view["approvals"] = await _round_approvals(session, workspace_id, period.id, len(approved) + 1,
                                                        live.result.hash)
@@ -314,6 +315,10 @@ async def approve(session: AsyncSession, meta: WriteMeta, month_value: str, body
     if open_items:
         raise hh_error(409, "HH_PLAN_BLOCKED", "Some exceptions need a decision before the month can be approved.",
                        exceptions=open_items)
+    problems = integrity.blocking(await integrity.check_workspace(session, meta.ctx.id, deep=False))
+    if problems:
+        raise hh_error(409, "HH_PLAN_BLOCKED", "Some links need fixing before the month can be approved (3.5).",
+                       integrity=integrity.as_json(problems))
     revisions = await _revisions(session, meta.ctx.id, period.id)
     round_no = 1 + len([r for r in revisions if r.kind in APPROVED_KINDS])
     already = await session.scalar(select(HouseholdApproval).where(

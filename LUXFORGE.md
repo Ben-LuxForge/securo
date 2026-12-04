@@ -58,6 +58,8 @@ LuxForge's household planning lives in its own package and is off unless switche
 | `backend/household_migrations/`, `backend/household_alembic.ini` | The household migration chain (`hh_alembic_version`; `hh_0001` foundations, `hh_0002` periods and commitments, `hh_0003`–`hh_0004` income, pots and the pot ledger, `hh_0005` method policy per month, `hh_0006` the planner, `hh_0007` debts and interest) |
 | `backend/household_tests/` | Household tests, outside Securo's `tests/` |
 | `backend/scripts/check_household_migration_chain.py` | The chain checker |
+| `backend/scripts/household_restore_drill.py` | The restore drill: compares a database with its restored backup (L0008) |
+| `docs/luxforge/household-access-review.md` | The access review of every household route |
 | `docs/luxforge/adr/` | LuxForge decision records (L0001 onwards) |
 
 Switches: `HOUSEHOLD_ENABLED` (instance, default `false`), then the workspace's own household
@@ -71,6 +73,7 @@ merging an upstream release:
 | 1 | `backend/app/main.py` | Mount the household router and middleware when enabled |
 | 2 | `backend/app/services/module_service.py` | `ModuleId.HOUSEHOLD`, its catalog entry and `HouseholdModuleProvider` |
 | 3 | `backend/app/core/config.py` | `household_enabled` setting |
+| 4 | `backend/app/worker.py` | The household jobs (month opening, nightly integrity check), scheduled only when enabled |
 | 7 | `docker-compose.yml` | Migrate job and start-up check run `python -m app.household.migrate` |
 | 9 | `frontend/src/components/app-layout.tsx` | Sidebar slot for the household links (shown only when the module is on) |
 | 10 | `frontend/src/App.tsx` | Household routes (`/household`, `/household/commitments`, `/household/money`, `/household/settings`); `/recurring` redirects to Commitments when the module is on |
@@ -85,6 +88,7 @@ python -m app.household.migrate upgrade       # Securo's chain, then the househo
 python -m app.household.migrate check-heads   # start-up check for both chains
 python -m app.household.cli apply-row-security <role>   # after app.cli apply-row-security, when ROW_SECURITY_ENABLED
 python scripts/check_household_migration_chain.py
+python scripts/household_restore_drill.py SOURCE_URL RESTORED_URL   # after pg_restore into a fresh database
 HOUSEHOLD_TEST_URL=postgresql+asyncpg://... uv run pytest household_tests -p no:cacheprovider
 ```
 

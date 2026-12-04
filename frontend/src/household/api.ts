@@ -198,6 +198,7 @@ export interface Plan {
   inputs_hash?: string
   exceptions?: PlanException[]
   approvals?: string[]
+  integrity?: Array<{ code: string; severity: 'blocks' | 'warning'; message: string }>
 }
 
 export interface IncomeSource {

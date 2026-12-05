@@ -772,6 +772,18 @@ async def build_backup_zip(
             entity_counts[name] = len(rows)
             zf.writestr(f"{name}.json", json.dumps(rows, indent=2, ensure_ascii=False))
 
+        # LuxForge fork, household hook 5 (LUXFORGE.md): the household's rows, in
+        # household.json, only with HOUSEHOLD_ENABLED and when the archive holds the
+        # transactions they point at. Off, the archive is exactly upstream's.
+        household_counts = None
+        if get_settings().household_enabled and "transactions" in names:
+            from app.household import backup as household_backup
+
+            household = await household_backup.export_workspace(session, workspace.id)
+            if household is not None:
+                zf.writestr("household.json", json.dumps(household, indent=2, ensure_ascii=False))
+                household_counts = household_backup.counts(household)
+
         metadata = {
             "export_date": _now().isoformat(),
             "format_version": FORMAT_VERSION,
@@ -782,6 +794,8 @@ async def build_backup_zip(
             "warnings": warnings,
             "omitted_attachment_ids": omitted_attachment_ids,
         }
+        if household_counts is not None:  # household hook 5
+            metadata["household"] = household_counts
         zf.writestr("metadata.json", json.dumps(metadata, indent=2, ensure_ascii=False))
 
     return buf.getvalue()
@@ -1828,6 +1842,32 @@ def _deduplicate_collapsed_user_scope(
     return True
 
 
+async def _household_payload(
+    session: AsyncSession, zf: zipfile.ZipFile, names: list[str]
+) -> tuple[dict[str, Any] | None, str | None]:
+    """LuxForge fork, household hook 5: the archive's household rows, when this
+    restore brings back the transactions they point at and the module is on here.
+    The second value is a note for the restore's warnings, or None."""
+    in_archive = "household.json" in zf.namelist()
+    if "transactions" not in names:
+        return None, None
+    if not get_settings().household_enabled:
+        return None, (
+            "This backup holds household data, which was not restored because the household "
+            "module is off on this server." if in_archive else None
+        )
+    from app.household import backup as household_backup
+
+    if not await household_backup.module_tables_exist(session):
+        return None, None
+    if not in_archive:
+        return None, None
+    payload = json.loads(zf.read("household.json"))
+    if not isinstance(payload, dict):
+        raise ValueError("household.json must contain a JSON object")
+    return payload, None
+
+
 async def restore_backup_bytes(
     session: AsyncSession,
     *,
@@ -1869,6 +1909,7 @@ async def restore_backup_bytes(
                     + ", ".join(missing_names)
                 )
             remap = mode == BackupRestoreMode.new_workspace
+            household, household_note = await _household_payload(session, zf, names)
             # Parse every selected entity file before a current-workspace restore
             # starts deleting rows. This also validates that each payload is a list.
             id_map = _build_id_map(zf, names, remap=remap)
@@ -1903,6 +1944,22 @@ async def restore_backup_bytes(
                     target_workspace.id,
                     target_user_id,
                 )
+                # LuxForge fork, household hook 5: the household's rows go before
+                # Securo's, so none is cascaded or cleared half way by its deletes.
+                if household is not None:
+                    from app.household import backup as household_backup
+
+                    await household_backup.clear_workspace(session, target_workspace.id)
+                elif household_note:
+                    warnings.append(household_note)
+                elif get_settings().household_enabled and "transactions" in names:
+                    from app.household import backup as household_backup
+
+                    if await household_backup.has_data(session, target_workspace.id):
+                        warnings.append(
+                            "This backup has no household data: household records that pointed at "
+                            "the accounts or transactions it replaces lost those links."
+                        )
                 (
                     stale_storage_keys,
                     preserved_references,
@@ -2164,6 +2221,22 @@ async def restore_backup_bytes(
 
             await _restore_preserved_references(session, preserved_references)
             await _restore_preserved_rows(session, preserved_rows)
+            if household is not None:  # LuxForge fork, household hook 5
+                from app.household import backup as household_backup
+
+                await session.flush()
+                household_counts, household_warnings = await household_backup.restore_workspace(
+                    session,
+                    household,
+                    target_workspace_id=target_workspace.id,
+                    securo_ids=id_map.by_table,
+                    remap=remap,
+                    workspace_user_ids={str(u) for u in workspace_user_ids},
+                )
+                restored_counts["household"] = sum(household_counts.values())
+                warnings.extend(household_warnings)
+            elif mode == BackupRestoreMode.new_workspace and household_note:
+                warnings.append(household_note)
             await session.refresh(target_workspace)
             response = BackupRestoreResult(
                 workspace_id=target_workspace.id,

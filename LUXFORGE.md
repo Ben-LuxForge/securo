@@ -74,6 +74,7 @@ merging an upstream release:
 | 2 | `backend/app/services/module_service.py` | `ModuleId.HOUSEHOLD`, its catalog entry and `HouseholdModuleProvider` |
 | 3 | `backend/app/core/config.py` | `household_enabled` setting |
 | 4 | `backend/app/worker.py` | The household jobs (month opening, nightly integrity check), scheduled only when enabled |
+| 5 | `backend/app/services/backup_service.py` | Household data in the in-app workspace backup (`household.json`), cleared before and restored after Securo's rows, only when enabled (L0009) |
 | 7 | `docker-compose.yml` | Migrate job and start-up check run `python -m app.household.migrate` |
 | 9 | `frontend/src/components/app-layout.tsx` | Sidebar slot for the household links (shown only when the module is on) |
 | 10 | `frontend/src/App.tsx` | Household routes (`/household`, `/household/commitments`, `/household/money`, `/household/settings`); `/recurring` redirects to Commitments when the module is on |

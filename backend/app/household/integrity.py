@@ -133,6 +133,20 @@ async def _lost(session: AsyncSession, ws: uuid.UUID) -> list[Finding]:
                     "until you archive it.", "hh_commitment", str(r[0])) for r in rows]
 
 
+def _essence(view: dict[str, Any]) -> dict[str, Any]:
+    """What a month's calculation decided, without names (a rename changes no figure)."""
+    inputs, result = view["inputs"], view["result"]
+    return {
+        "policy": {k: view["policy"][k] for k in ("method", "shares", "fixed", "personal_in_basis")},
+        "household_requirement": inputs["household_requirement_pence"], "funds": inputs["funds_pence"],
+        "lines": sorted((x["kind"], x["id"], x["amount_pence"], x["funding"], x["paid_directly_by"] or "")
+                        for x in inputs["lines"]),
+        "people": [{k: v for k, v in p.items() if k != "name"} for p in inputs["people"]],
+        "result": [(p["id"], p["responsibility"], p["remaining"]) for p in result["people"]],
+        "target": result["target"], "difference": result["difference"],
+    }
+
+
 async def _closed_periods(session: AsyncSession, ws: uuid.UUID) -> list[Finding]:
     from app.household.contribution import compute  # the planner imports this module
 
@@ -145,7 +159,9 @@ async def _closed_periods(session: AsyncSession, ws: uuid.UUID) -> list[Finding]
     for rev, month in rows:
         try:
             now = await compute(session, ws, month, rev.funds_pence, check_unallocated=False)
-            same = now.result.hash == rev.inputs_hash
+            # The figures, not the hash: the hash includes record ids, which a restore into a
+            # new workspace changes, while the figures and who they belong to do not.
+            same = _essence(now.view) == _essence(rev.snapshot)
             detail = None if same else {
                 "stored_target_pence": rev.target_pence, "now_target_pence": now.result.target,
                 "engine_version": rev.engine_version, "engine_version_now": engine.VERSION}

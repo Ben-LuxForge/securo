@@ -68,7 +68,8 @@ Read this before starting work; update it as part of each approved commit.
 | 05 (Wave 6) | `phase-05-household-planner-reconciliation` | 0.0.6 | Done; merged into `Dev` | [#5](https://github.com/Ben-LuxForge/securo/pull/5), merge `a58fd68` |
 | 06 (Wave 7) | `phase-06-household-debt-interest` | 0.0.7 | Done; merged into `Dev` | [#6](https://github.com/Ben-LuxForge/securo/pull/6), merge `cf09d60` |
 | 07 (Wave 8) | `phase-07-household-dashboard-ux` | 0.0.8 | Done; merged into `Dev` | [#7](https://github.com/Ben-LuxForge/securo/pull/7), merge `2c35605` |
-| 08 (Wave 9) | `phase-08-household-readiness-checks` | 0.0.9 | Committed; pull request open into `Dev` | see log |
+| 08 (Wave 9) | `phase-08-household-readiness-checks` | 0.0.9 | Done; merged into `Dev` | [#8](https://github.com/Ben-LuxForge/securo/pull/8), merge `bc8565a` |
+| 09 (hook 5) | `phase-09-household-backup-hook` | 0.0.10 | Committed; pull request open into `Dev` | see log |
 
 ## Log
 
@@ -257,4 +258,20 @@ Read this before starting work; update it as part of each approved commit.
   straight after Wave 9 (next number, its own branch, version and review), not part of Wave 9.
 - 2026-12-04 20:33 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
   Wave 9, pushing `phase-08-household-readiness-checks` and opening a pull request into `Dev`.
+  Merging still needs his word.
+- 2026-12-04 20:36 UTC: pull request #8 (https://github.com/Ben-LuxForge/securo/pull/8) opened into `Dev`.
+- 2026-12-04 21:33 UTC, Ben in the Luxhome project thread: "merge 8". Pull request #8 merged into `Dev` at
+  21:34 UTC as merge commit `bc8565ae7922acb03eb4547d1e7db7bde094cf99`. Wave 9 (phase 08, version 0.0.9)
+  is done.
+- 2026-12-04 21:35 to 22:13 UTC: phase 09 (backup hook 5) built on `phase-09-household-backup-hook`. Checks on
+  Kemel, PostgreSQL 16 (pgvector), Python 3.14, run as a non-root user:
+  - household suite: 223 passed (5 new backup round-trip tests);
+  - ruff and ty: clean;
+  - upstream backend, module off: 10169 passed, 2 failed (the known bank-sync baseline), 3 skipped;
+  - upstream backend, module on: 10203 passed, the same 2 failed, 3 skipped (Securo's own backup tests
+    pass with the hook live);
+  - frontend: 2486 passed; eslint clean; the build succeeds.
+  Throwaway database and network removed.
+- 2026-12-05 15:07 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  phase 09, pushing `phase-09-household-backup-hook` and opening a pull request into `Dev`.
   Merging still needs his word.

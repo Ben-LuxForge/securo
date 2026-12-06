@@ -54,6 +54,14 @@ SELECT format('select %L || ''='' || count(*) from public.%I;', table_name, tabl
 FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
 ORDER BY table_name
 \gexec
+SELECT format('select %L || ''#ids='' || md5(coalesce(string_agg(id::text, '','' ORDER BY id), '''')) from public.%I;', table_name, table_name)
+FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+  AND table_name LIKE 'hh\_%' AND table_name <> 'hh_alembic_version'
+ORDER BY table_name
+\gexec
+SELECT 'select ''hh_alembic_version#head='' || version_num from public.hh_alembic_version;'
+WHERE to_regclass('public.hh_alembic_version') IS NOT NULL
+\gexec
 SQL
 
 docker run --rm --network "$NET" --dns "$DNS" --env-file "$work/pg.env" -u "$(id -u):$(id -g)" \

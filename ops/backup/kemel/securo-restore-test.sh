@@ -43,6 +43,14 @@ SELECT format('select %L || ''='' || count(*) from public.%I;', table_name, tabl
 FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
 ORDER BY table_name
 \gexec
+SELECT format('select %L || ''#ids='' || md5(coalesce(string_agg(id::text, '','' ORDER BY id), '''')) from public.%I;', table_name, table_name)
+FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+  AND table_name LIKE 'hh\_%' AND table_name <> 'hh_alembic_version'
+ORDER BY table_name
+\gexec
+SELECT 'select ''hh_alembic_version#head='' || version_num from public.hh_alembic_version;'
+WHERE to_regclass('public.hh_alembic_version') IS NOT NULL
+\gexec
 SQL
 docker run -d --name "$NAME" -e POSTGRES_PASSWORD=throwaway -v "$work:/data" "$PG_IMAGE" >/dev/null
 for _ in $(seq 1 60); do docker exec "$NAME" pg_isready -q -U postgres && break; sleep 1; done
@@ -51,7 +59,7 @@ docker exec "$NAME" createdb -U postgres railway
 docker exec "$NAME" pg_restore -U postgres -d railway --no-owner "/data/${dump#"$work"/}"
 docker exec "$NAME" psql -X -At -U postgres -d railway -f /data/counts.sql > "$work/restored.counts"
 if diff -q "$counts" "$work/restored.counts" >/dev/null; then
-  result "PASS snapshot $snap $(basename "$dump") $(wc -l < "$counts") tables, row counts match"
+  result "PASS snapshot $snap $(basename "$dump") $(wc -l < "$counts") lines, row counts and household fingerprints match"
 else
   result "FAIL snapshot $snap row counts differ: $(diff "$counts" "$work/restored.counts" | head -5 | tr '\n' ' ')"
   exit 1

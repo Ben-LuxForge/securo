@@ -9,7 +9,7 @@
 set -euo pipefail
 umask 077
 
-SRC='securo-pull@10.10.180.0:'
+SRC='securo-pull@10.10.129.0:'
 KEY=/etc/securo-pull/id_ed25519
 STAGE=/var/lib/securo-pull/staging
 RESTIC_IMAGE='restic/restic:0.17.3'

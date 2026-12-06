@@ -32,6 +32,9 @@ How each piece works:
   snapshot. This job touches only the `securo` tag. LuxHome's prune still runs the weekly
   `restic check`.
 - **Restore test.** One line per run goes to `/var/log/securo-restore-test.log` (PASS or FAIL).
+  The `.counts` file also holds an id fingerprint of each household table (`hh_x#ids=<md5>`) and
+  the household chain head, so a restore is checked for the same household rows, not only the
+  same number.
 
 Secrets on the hosts, never in this repository:
 

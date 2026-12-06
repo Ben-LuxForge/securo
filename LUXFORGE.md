@@ -100,9 +100,18 @@ The browser check, from `frontend/` with the Vite dev server running on port 519
 BASE_URL=http://127.0.0.1:5199 node scripts/household-browser-check.mjs household-390.png
 ```
 
-On LuxRail, the pre-deploy command becomes `python -m app.household.migrate upgrade` and the
-start command's schema check becomes `python -m app.household.migrate check-heads`. This needs
-an image built from this fork: the published upstream images have no household code.
+On LuxRail (Dreadnaught, project `securo`, environment `dev`, LAN only, synthetic data), since
+2026-12-05:
+
+- `backend`, `celery-beat` and `frontend` build from this repository, branch `Dev` (root directories
+  `backend` and `frontend`), and deploy on every merge to `Dev`.
+- `HOUSEHOLD_ENABLED=true` on `backend` and `celery-beat`.
+- The backend pre-deploy command is `python -m app.household.migrate upgrade`. The start commands
+  check both chains with `python -m app.household.migrate check-heads`, and keep the Wave 1
+  workarounds (the worker inside `backend`, the probe listener in `celery-beat`).
+- The household module is on for the synthetic workspace `Household A+B` only.
+- To turn it off without losing data, set `HOUSEHOLD_ENABLED=false`. Going back to the upstream
+  images is a rollback to the previous deployments: the household only added tables.
 
 Securo internals the household calls directly (check at every upstream merge):
 `category_line_service.rescale_template_lines`, `fx_rate_service.stamp_primary_amount` and

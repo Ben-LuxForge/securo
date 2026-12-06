@@ -69,7 +69,8 @@ Read this before starting work; update it as part of each approved commit.
 | 06 (Wave 7) | `phase-06-household-debt-interest` | 0.0.7 | Done; merged into `Dev` | [#6](https://github.com/Ben-LuxForge/securo/pull/6), merge `cf09d60` |
 | 07 (Wave 8) | `phase-07-household-dashboard-ux` | 0.0.8 | Done; merged into `Dev` | [#7](https://github.com/Ben-LuxForge/securo/pull/7), merge `2c35605` |
 | 08 (Wave 9) | `phase-08-household-readiness-checks` | 0.0.9 | Done; merged into `Dev` | [#8](https://github.com/Ben-LuxForge/securo/pull/8), merge `bc8565a` |
-| 09 (hook 5) | `phase-09-household-backup-hook` | 0.0.10 | Committed; pull request open into `Dev` | see log |
+| 09 (hook 5) | `phase-09-household-backup-hook` | 0.0.10 | Done; merged into `Dev` | [#9](https://github.com/Ben-LuxForge/securo/pull/9), merge `c2872c2` |
+| 10 (deploy) | `phase-10-luxrail-dev-deployment` | 0.0.11 | Deployed and checked; committed, pull request open | see log |
 
 ## Log
 
@@ -274,4 +275,52 @@ Read this before starting work; update it as part of each approved commit.
   Throwaway database and network removed.
 - 2026-12-05 15:07 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
   phase 09, pushing `phase-09-household-backup-hook` and opening a pull request into `Dev`.
+  Merging still needs his word.
+- 2026-12-05 15:09 UTC: pull request #9 (https://github.com/Ben-LuxForge/securo/pull/9) opened into `Dev`.
+- 2026-12-05 20:48 UTC, Ben in the Luxhome project thread: "merge 9". Pull request #9 merged into `Dev` at
+  20:49 UTC as merge commit `c2872c22ee9aed8f8b52416435c2575434b65811`. Phase 09 (version 0.0.10) is done.
+- 2026-12-05 21:40 UTC, Ben in the Luxhome project thread: "plan deploy". 22:03 UTC: "go deploy", approving
+  the LuxRail dev deployment plan (steps 1 to 9: test build on Kemel, backup first, build from the fork,
+  household settings, deploy, synthetic household and browser check, 24-hour soak, restore drill, phase 10
+  record). 22:30 UTC: "auto on" (deploy on every merge to `Dev`).
+- 2026-12-05 22:05 to 22:31 UTC, phase 10 (LuxRail dev deployment):
+  - Kemel: backend image from `Dev` (`c2872c2`) migrated `135` and `hh_0007` on a throwaway Postgres 17,
+    healthy, household routes 401 signed out. The frontend image needs BuildKit, which Kemel's Docker lacks;
+    its Dockerfile is unchanged from upstream, so LuxRail built it.
+  - Backup first: dump `securo-20261205T221104Z` (75 tables).
+  - LuxRail commit `cmt_01m9448nxwwcpty49gjtsn6ebn`: `backend`, `celery-beat` and `frontend` build from
+    `Ben-LuxForge/securo` `Dev`; `HOUSEHOLD_ENABLED=true`; household migrate pre-deploy and start checks.
+    Deployed 22:16 UTC: all five services online, `135 (head)` and `hh_0007 (head)` in the start logs.
+  - Synthetic household A and B in workspace `Household A+B`: November approved, transfers recorded,
+    closed (carry-forward 0 each); December approved; money with no findings. A first seeding run went into
+    the admin's `Personal` workspace by mistake; the module was switched off there.
+  - Real-site browser check at 390 pixels (sign in, month, money, settings, commitments): 24 of 24 passed.
+  - LuxRail commit `cmt_01m9458v1kgrpacyw30vf29ks0`: auto-deploy on, without a redeploy.
+- 2026-12-06 00:28 UTC, Ben in the Luxhome project thread: "go delete personal rows. carry on. cut short".
+  The soak was cut short after 2 h 12 m: every hourly check had health 200, all five services online, no
+  restarts and no tracebacks, and the household month-opening job ran. The household rows in `Personal`
+  were deleted in one transaction (2 participants, 5 commitments, 3 plan revisions, 2 settlements,
+  23 events and the rest; `Household A+B` untouched). Each of the five services was restarted through the
+  LuxRail API and was back online in about 15 s, with the household data, the worker and beat intact.
+- 2026-12-06 00:34 UTC, restore drill: the dump job and the Kemel restore test now also record an id
+  fingerprint of each household table and the household chain head (installed on both hosts; the previous
+  scripts kept as `.pre-household`). Dump `securo-20261206T003407Z` restored on Kemel into a throwaway
+  Postgres 17: 75 row counts, 27 household fingerprints and head `hh_0007` matched; the integrity checks
+  found nothing; both months recalculated and added up. Drill material removed from Kemel.
+- Found during the drill: the Astraea pull (`securo-backup-pull`) has failed every night since
+  2026-12-03, because it still points at Dreadnaught's old address (`10.10.180.0`; now `10.10.129.0`).
+  The last snapshot in the IrHalak store is from 2026-12-02. Not changed yet: asked Ben.
+- 2026-12-06 15:41 UTC, Ben in the Luxhome project thread: "fix pull". This approves pointing the Astraea
+  pull at `10.10.129.0`, pinning Dreadnaught's new host key, the same change in
+  `ops/backup/astraea/securo-backup-pull.sh`, and one manual pull and restore test. Done 19:42 to 19:45 UTC:
+  - Astraea: `SRC` now `securo-pull@10.10.129.0:`; `/etc/securo-pull/known_hosts` pins only
+    `SHA256:phqtfF7bmkQNwcO6sHWsD5wK5XBDaLAeExqbCi792yY` (read on the VM). Previous files kept as
+    `.bak-20261206T194201Z`. Timer unchanged.
+  - Manual pull: success; 6 new `securo` snapshots in the IrHalak store (dumps from 2026-12-03 to
+    2026-12-06 02:15, newest `16d691ba`), 8 in all.
+  - Kemel restore test, run by hand: PASS on `16d691ba` (row counts and household fingerprints match).
+  - Noticed, not changed: Kemel's systemd says the `securo-restore-test` unit changed on disk without a
+    daemon-reload.
+- 2026-12-06 19:46 UTC, Ben in the Luxhome project thread: "yes commit". This approves committing
+  phase 10, pushing `phase-10-luxrail-dev-deployment` and opening a pull request into `Dev`.
   Merging still needs his word.
